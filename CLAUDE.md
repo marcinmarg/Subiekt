@@ -49,7 +49,8 @@ Gdy coś jest wykluczone, w nagłówku każdej strony widać „Bez N firm”.
 Adres `#raport/nazwa grupy` pokazuje towary grupy. Raport dostaje to po dopisaniu do `GROUPED` i obsłużeniu `p["group"]`
 w `build()`; test sprawdza, że suma towarów = wiersz grupy. Wykresy (`static/trends.js`) dostają z `/api/days` sumy dzienne
 z 6 lat i liczą resztę w przeglądarce; trwający okres porównują z tymi samymi dniami. Drugie zestawienie: `trendRelation()` decyduje, czy pokazać zmianę,
-udział czy nic. Druga skala to życzenie właściciela („na jednym wykresie”), dlatego jest przy niej ostrzeżenie. Liczenie sprawdza Node w `test_app.py`.
+udział czy nic. Druga skala to życzenie właściciela („na jednym wykresie”), dlatego jest przy niej ostrzeżenie. `trendOverlay()` nakłada na oba
+zestawienia inny rok. Liczenie sprawdza Node w `test_app.py`.
 
 ## Szukanie serwera i logowanie
 `account.py` pyta sieć (UDP 1434, SQL Server Browser), a bazy Subiekta poznaje po tabeli `dok__Dokument`.

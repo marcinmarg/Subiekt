@@ -1,5 +1,9 @@
 # Historia zmian
 
+## 1.7.0 – 28.12.2026
+- Wykresy i porównania: „Nałóż” dodaje do dwóch zestawień te same dane z wybranego wcześniejszego roku (linie przerywane),
+  razem ze zmianą rok do roku pod kwotą i w tabeli.
+
 ## 1.6.0 – 28.12.2026
 - Wykresy i porównania: „Dodaj drugie zestawienie” nakłada na wykres drugą linię z własną liczbą, grupą towarów i okresem.
   Pod kwotą widać zmianę albo udział; przy innych jednostkach drugie zestawienie ma skalę po prawej.

@@ -326,6 +326,10 @@ same(trendOthers({view: 'miesiac', compare: 'poprzedni'}, 2026, 0, 2024), [[2025
 const x = (measure, group = '') => ({measure, group});
 same([trendRelation(x('netto'), x('netto')), trendRelation(x('marza'), x('marza')), trendRelation(x('netto'), x('zysk')), trendRelation(x('netto'), x('netto', 'g')), trendRelation(x('netto'), x('dokumenty'))], ['change', 'points', 'share', 'share', '']);
 same([trendRelate('change', 90, 100), trendRelate('share', 200, 50), trendRelate('points', 34, 30), trendRelate('share', 0, 5), trendRelate('change', 1, null)], [-10, 25, 4, null, null]);
+const at26 = {measure: 'netto', group: '', year: 2026, month: 0}, at25 = {...at26, year: 2025}, profit = {...at26, measure: 'zysk'};
+same(trendOverlay([at26, profit], 1, 2021).map(x => [x.measure, x.year, x.slot, x.of]), [['netto', 2025, 2, 0], ['zysk', 2025, 3, 1]]);
+same(trendOverlay([at26, at25], 1, 2021).map(x => [x.year, x.slot]), [[2024, 3]]);   // rok 2025 już jest na wykresie
+same([trendOverlay([at26, profit], 6, 2021), trendOverlay([at26, profit], 0, 2021)], [[], []]);
 same(trendOthers({view: 'rok', compare: 'lata'}, 2026, 0, 2024), [[2025, 0], [2024, 0]]);
 """
     path = os.path.join(TMP, "wykresy.js")

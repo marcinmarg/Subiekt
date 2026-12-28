@@ -110,7 +110,8 @@ function drawChart(box, c, tone, hero) {
   canvas.setAttribute('aria-label', c.series.map(s => s.label).join(', ') + (hero ? '' : '. Te same liczby są w tabeli niżej.'));
   box.append(canvas);
   const round = c.kind === 'doughnut', flat = c.kind === 'hbar', line = c.kind === 'line';
-  const color = i => c.pair ? ['#fff', '#ffcf70'][i] : hero ? ['#fff', '#9fb0ff', '#ffcf70', '#6fe8bd', '#ff9dbd', '#ff7a45'][i % 6] : i === 0 ? tone : c.series[i].label.startsWith('Wy') ? SPENT : BEFORE;
+  const slot = i => c.series[i].slot ?? i;  // w parze: 0 i 1 to zestawienia, 2 i 3 te same z innego roku
+  const color = i => c.pair ? ['#fff', '#ffcf70', 'rgba(255,255,255,.6)', 'rgba(255,207,112,.6)'][slot(i)] : hero ? ['#fff', '#9fb0ff', '#ffcf70', '#6fe8bd', '#ff9dbd', '#ff7a45'][i % 6] : i === 0 ? tone : c.series[i].label.startsWith('Wy') ? SPENT : BEFORE;
   const fade = ({chart}) => {  // miękkie wypełnienie pod linią
     if (!chart.chartArea) return 'transparent';
     const g = chart.ctx.createLinearGradient(0, chart.chartArea.top, 0, chart.chartArea.bottom);
@@ -124,7 +125,8 @@ function drawChart(box, c, tone, hero) {
   if (c.pick) canvas.style.cursor = 'pointer';
   charts.push(new Chart(canvas, {
     type: flat ? 'bar' : c.kind,
-    data: {labels: c.labels, datasets: c.series.map((s, i) => ({label: s.label, data: s.values, ...(c.right && i ? {yAxisID: 'y1'} : {}),
+    data: {labels: c.labels, datasets: c.series.map((s, i) => ({label: s.label, data: s.values, ...(c.right && slot(i) % 2 ? {yAxisID: 'y1'} : {}),
+      ...(c.pair ? {order: [0, 2, 1, 3][slot(i)], borderDash: slot(i) > 1 ? [7, 5] : []} : {}),
       ...(line ? {borderColor: color(i), borderWidth: i && !c.pair ? 2 : 3, cubicInterpolationMode: 'monotone', spanGaps: true, pointRadius: 0, pointHoverRadius: 6, pointBackgroundColor: color(i), fill: !i, backgroundColor: fade}
         : round ? {backgroundColor: [tone, ...ROUND], borderWidth: 3, borderColor: css('--tile'), borderRadius: 6}
         : {backgroundColor: color(i), borderRadius: 7, maxBarThickness: flat ? 24 : 44, categoryPercentage: .72, barPercentage: .92})}))},
@@ -135,7 +137,7 @@ function drawChart(box, c, tone, hero) {
             ...(round ? {} : {generateLabels: ch => ch.data.datasets.map((d, i) => ({text: d.label, fillStyle: color(i), strokeStyle: color(i), fontColor: ink, pointStyle: 'circle', datasetIndex: i, hidden: !ch.isDatasetVisible(i)}))})}},
         tooltip: {backgroundColor: '#05070d', padding: 12, cornerRadius: 12, boxPadding: 6, usePointStyle: true,
           callbacks: {label: x => x.raw == null ? null : `${round ? x.label : x.dataset.label}: ${fmt(x.raw, c.series[x.datasetIndex]?.unit ?? c.unit)}`}}},
-      scales: round ? {} : flat ? {x: value, y: names} : {y: value, x: names, ...(c.right ? {y1: {...value, position: 'right', grid: {display: false}, ticks: {...value.ticks, color: color(1)}}} : {})}},
+      scales: round ? {} : flat ? {x: value, y: names} : {y: value, x: names, ...(c.right ? {y1: {...value, position: 'right', grid: {display: false}, ticks: {...value.ticks, color: '#ffcf70'}}} : {})}},
   }));
 }
 
