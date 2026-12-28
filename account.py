@@ -1,5 +1,7 @@
 """Logowanie i ustawienia. Ustawienia zmienia się tylko na komputerze, na którym działa program."""
+import re
 import secrets
+import select
 import socket
 import time
 
@@ -30,7 +32,8 @@ def guard():
     if not password_hash():  # pierwsze uruchomienie: tylko ten komputer
         if not is_local():
             abort(403)
-        if request.endpoint in ("account.settings", "account.save_settings", "account.test_connection"):
+        if request.endpoint in ("account.settings", "account.save_settings", "account.test_connection",
+                                "account.find_servers", "account.find_databases"):
             return None
         return redirect("/ustawienia")
     if request.endpoint == "account.login" or session.get("ok"):
@@ -78,8 +81,61 @@ def _connection_from(data, current):
     if not out["server"] or not out["database"]:
         raise ValueError("Podaj serwer SQL i nazwę bazy.")
     out["trusted_connection"] = "yes" if data.get("trusted_connection") else "no"
-    out["password"] = str(data.get("password") or "") or current.get("password", "")
+    out["password"] = str(data.get("password") or "")
+    if not out["password"] and current.get("password") and out["trusted_connection"] == "no":
+        # zapisanego hasła nie wysyłamy do innego serwera, np. podstawionego w sieci
+        if out["server"].lower() != current.get("server", "").lower():
+            raise ValueError("To inny serwer niż zapisany. Wpisz hasło SQL jeszcze raz.")
+        out["password"] = current["password"]
     return out
+
+
+def parse_servers(data, ip):
+    """Odpowiedź usługi SQL Server Browser: b"\\x05", 2 bajty długości, "ServerName;X;InstanceName;Y;...;;"."""
+    out = []
+    for item in data[3:].decode("cp1250", "replace").split(";;"):
+        parts = item.split(";")
+        info = dict(zip(parts[::2], parts[1::2]))
+        name, instance = info.get("ServerName", ""), info.get("InstanceName", "")
+        if re.fullmatch(r"[\w.-]+", name) and re.fullmatch(r"[\w$#]+", instance):
+            # adres IP, bo nazwy komputerów często nie działają w małych sieciach; własny komputer odwrotnie
+            host = name if name.lower() == socket.gethostname().lower() else ip
+            out.append({"name": name, "instance": instance,
+                        "server": host if instance.upper() == "MSSQLSERVER" else f"{host}\\{instance}"})
+    return out
+
+
+def search_servers(seconds=3):
+    """Pyta całą sieć lokalną o serwery SQL. shortcut: nie widzi innych podsieci ani serwerów z wyłączonym SQL Browser."""
+    socks, found = [], {}
+    try:
+        own = {i[4][0] for i in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)}
+    except OSError:
+        own = set()
+    try:
+        for ip in own | {"127.0.0.1"}:  # każda karta sieciowa osobno
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            socks.append(s)
+            try:
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+                s.bind((ip, 0))
+                s.sendto(b"\x02", ("127.0.0.1" if ip == "127.0.0.1" else "255.255.255.255", 1434))
+            except OSError:
+                continue
+        end = time.monotonic() + seconds
+        while (left := end - time.monotonic()) > 0:
+            for s in select.select(socks, [], [], left)[0]:
+                try:
+                    data, address = s.recvfrom(65535)
+                except OSError:  # Windows zgłasza tu odmowę portu
+                    continue
+                for x in parse_servers(data, address[0]):
+                    found.setdefault((x["name"].lower(), x["instance"].lower()), x)
+    finally:
+        for s in socks:
+            s.close()
+    # w Subiekcie instancja zwykle nazywa się INSERTGT
+    return sorted(found.values(), key=lambda x: ("INSERT" not in x["instance"].upper(), x["name"]))
 
 
 def _types(text, label):
@@ -109,6 +165,33 @@ def settings():
                            sales=cp["sales"]["doc_types"], purchases=cp["purchases"]["doc_types"],
                            lan=cp["app"].get("lan") == "yes",
                            addresses=_addresses(cp["app"].get("port", "8090")))
+
+
+@bp.post("/api/settings/servers")
+def find_servers():
+    if not is_local():
+        abort(403)
+    _body()
+    return jsonify(search_servers())
+
+
+@bp.post("/api/settings/databases")
+def find_databases():
+    """Bazy Subiekta na wskazanym serwerze, do których to konto ma dostęp."""
+    if not is_local():
+        abort(403)
+    section = _connection_from({**_body(), "database": "master"}, db.load()["database"])
+    try:
+        conn = db.connect(section)
+        try:
+            rows = conn.cursor().execute(
+                "SELECT name FROM sys.databases WHERE state = 0 AND HAS_DBACCESS(name) = 1"
+                " AND OBJECT_ID(QUOTENAME(name) + '.dbo.dok__Dokument') IS NOT NULL ORDER BY name").fetchall()
+        finally:
+            conn.close()
+    except pyodbc.Error as e:
+        return jsonify(error=f"Nie udało się połączyć: {e}"), 400
+    return jsonify([r[0] for r in rows])
 
 
 @bp.post("/api/settings/test")

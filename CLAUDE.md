@@ -45,6 +45,12 @@ Filtr działa, bo każde zapytanie pisze `dok__Dokument d` i `nz__Finanse f` (do
 w całym kodzie. Świadomy wyjątek oznacza się `dok__Dokument /*wszystkie*/ d` (ostatnia cena zakupu do wyceny zapasu).
 Gdy coś jest wykluczone, w nagłówku każdej strony widać „Bez N firm”.
 
+## Szukanie serwera i logowanie
+`account.py` pyta sieć (UDP 1434, SQL Server Browser), a bazy Subiekta poznaje po tabeli `dok__Dokument`.
+Logowanie loginem i hasłem z Subiekta: nie robimy. Hasła w `pd_Uzytkownik` mają nieudokumentowany zapis i nie wolno
+ich rozszyfrowywać; oficjalna droga to Sfera (płatna licencja). Możliwe zamiast tego: lista użytkowników z Subiekta
+i osobne hasła w naszym programie (propozycja, bez decyzji właściciela).
+
 ## Dane Subiekta GT – co trzeba wiedzieć
 - Pozycje do dokumentu: `COALESCE(ob_DokHanId, ob_DokMagId)`. Wariant z `OR` zawiesza zapytanie.
 - Netto ze znakiem `ISNULL(ob_Znak,1)`; koszt to `ob_WartMag`.

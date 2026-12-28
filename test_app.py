@@ -14,6 +14,7 @@ os.environ["KAFELKI_CONFIG"] = os.path.join(TMP, "config.ini")  # testy nie rusz
 import app as web
 import builder
 import db
+import account
 import exclude
 import orders
 import pakiet
@@ -90,6 +91,21 @@ def check_access():
     # zalogowany z sieci nie zmienia ustawień
     assert phone.get("/ustawienia", **PHONE).status_code == 403
     assert phone.post("/api/settings", json=FORM, **PHONE).status_code == 403
+    for path in ("servers", "databases"):
+        assert phone.post("/api/settings/" + path, json=FORM, **PHONE).status_code == 403
+        assert owner.post("/api/settings/" + path, data="x", content_type="text/plain").status_code == 400
+    # zapisane hasło SQL nie idzie do innego serwera
+    saved = {"server": "S", "password": "sql"}
+    assert account._connection_from({**FORM, "password": ""}, saved)["password"] == "sql"
+    try:
+        account._connection_from({**FORM, "server": "obcy", "password": ""}, saved)
+        raise SystemExit("hasło poszłoby do obcego serwera")
+    except ValueError:
+        pass
+    answer = "ServerName;KASA;InstanceName;INSERTGT;IsClustered;No;Version;15.0;tcp;1433;;ServerName;KASA;InstanceName;MSSQLSERVER;;"
+    junk = "ServerName;<b>x</b>;InstanceName;A;;ServerName;K};UID=x;InstanceName;B;;śmieci"
+    found = account.parse_servers(b"\x05\x00\x00" + (answer + junk).encode("cp1250"), "10.0.0.5")
+    assert [x["server"] for x in found] == ["10.0.0.5\\INSERTGT", "10.0.0.5"], found
     # nowe hasło wylogowuje pozostałych
     assert owner.post("/api/settings", json={**FORM, "app_password": "inne-haslo-22"}).status_code == 200
     assert phone.get("/", **PHONE).status_code == 302

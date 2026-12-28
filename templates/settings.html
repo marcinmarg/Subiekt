@@ -5,12 +5,16 @@
 {% if not drivers %}<p class="error">Brak sterownika ODBC do SQL Server. Zainstaluj „ODBC Driver 18 for SQL Server” ze strony Microsoftu i uruchom program ponownie.</p>{% endif %}
 <form id="f">
   <h2>Baza Subiekta</h2>
+  <p><button type="button" id="find">Znajdź serwer w sieci</button></p>
+  <div id="servers" class="picks" role="group" aria-label="Znalezione serwery"></div>
   <label>Serwer SQL <input name="server" value="{{ v.server }}" placeholder="KOMPUTER\INSERTGT" required></label>
   <label>Nazwa bazy <input name="database" value="{{ v.database }}" required></label>
   <label><input type="checkbox" name="trusted_connection" {{ 'checked' if v.trusted_connection == 'yes' }}> logowanie kontem Windows</label>
   <label>Użytkownik SQL <input name="user" value="{{ v.user }}" autocomplete="off"></label>
   <label>Hasło SQL <input type="password" name="password" autocomplete="new-password" placeholder="{{ 'bez zmian' if has_db_password }}"></label>
   <label>Sterownik <select name="driver">{% for d in drivers %}<option {{ 'selected' if d == v.driver }}>{{ d }}</option>{% endfor %}</select></label>
+  <div id="databases" class="picks" role="group" aria-label="Znalezione bazy"></div>
+  <button type="button" id="bases">Pokaż bazy Subiekta</button>
   <button type="button" id="test">Sprawdź połączenie</button>
   <h2>Typy dokumentów</h2>
   <label>Sprzedaż <input name="sales" value="{{ sales }}" required></label>
@@ -29,6 +33,35 @@ const form = document.querySelector('#f');
 const values = () => ({...Object.fromEntries(new FormData(form)), trusted_connection: form.trusted_connection.checked, lan: form.lan.checked});
 const fail = x => msg(x.message, true);
 document.querySelector('#test').onclick = () => { msg('Łączę…'); post('/api/settings/test', values()).then(d => msg(d.message, d.admin)).catch(fail); };
+const picks = (box, items, label, use) => document.querySelector(box).replaceChildren(...items.map(x => {
+  const b = document.createElement('button');
+  b.type = 'button'; b.textContent = label(x); b.onclick = () => use(x);
+  return b;
+}));
+const useBase = name => { form.database.value = name; msg(`Wybrano bazę ${name}. Kliknij „Sprawdź połączenie”, a potem „Zapisz”.`); };
+const findBases = () => {
+  msg('Szukam baz…');
+  post('/api/settings/databases', values()).then(list => {
+    picks('#databases', list, x => x, useBase);
+    if (list.length === 1) useBase(list[0]);
+    else msg(list.length ? 'Wybierz bazę z listy.' : 'Na tym serwerze nie ma bazy Subiekta dostępnej dla tego konta.', !list.length);
+  }).catch(fail);
+};
+document.querySelector('#bases').onclick = findBases;
+const findServers = () => {
+  msg('Szukam serwerów w sieci…');
+  post('/api/settings/servers', {}).then(list => {
+    picks('#servers', list, x => `${x.name}\\${x.instance}`, x => {
+      form.server.value = x.server;
+      picks('#databases', [], String);
+      msg('Wybrano serwer. Podaj użytkownika i hasło SQL, a potem kliknij „Pokaż bazy Subiekta”.');
+    });
+    msg(list.length ? 'Wybierz serwer z listy. Subiekt zwykle działa na INSERTGT.'
+      : 'Nie znaleziono serwera. Na komputerze z Subiektem musi działać usługa SQL Server Browser, a zapora musi przepuszczać port UDP 1434.', !list.length);
+  }).catch(fail);
+};
+document.querySelector('#find').onclick = findServers;
+if (!form.server.value) findServers();
 form.onsubmit = e => {
   e.preventDefault();
   post('/api/settings', values()).then(() => {

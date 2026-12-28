@@ -4,8 +4,10 @@ INSTALACJA (na komputerze, który widzi serwer SQL Subiekta)
 1. Zainstaluj Pythona 3.10 lub nowszego (python.org), zaznacz "Add to PATH".
 2. Rozpakuj paczkę do dowolnego folderu.
 3. Kliknij dwukrotnie Uruchom.bat. Za pierwszym razem pobierze biblioteki (potrzebny internet).
-4. W przeglądarce otworzy się "Pierwsze uruchomienie": podaj serwer, bazę, konto SQL
-   i ustaw hasło do programu.
+4. W przeglądarce otworzy się "Pierwsze uruchomienie": wybierz znaleziony serwer,
+   podaj konto SQL, kliknij "Pokaż bazy Subiekta", wybierz bazę i ustaw hasło do programu.
+   Gdy serwera nie widać: na komputerze z Subiektem włącz usługę "SQL Server Browser"
+   i przepuść w zaporze port UDP 1434 albo wpisz serwer ręcznie.
 
 KONTO SQL
 Użyj konta tylko do odczytu (plik konto_tylko_odczyt.sql). Nie używaj konta "sa".

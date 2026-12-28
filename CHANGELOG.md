@@ -1,5 +1,9 @@
 # Historia zmian
 
+## 1.3.0 – 28.12.2026
+- Ustawienia: „Znajdź serwer w sieci” i „Pokaż bazy Subiekta”. Przy pierwszym uruchomieniu szukanie rusza samo.
+- Zapisane hasło SQL nie jest wysyłane do innego serwera niż zapisany.
+
 ## 1.2.0 – 28.12.2026
 - Wykluczone firmy: lista, której nie liczy żaden raport ani kafelek; dodawanie, usuwanie, chwilowe wyłączenie.
 - Zamówienie na kolejny okres (tydzień, 2 tygodnie, miesiąc): ile się powinno sprzedać, ile zamówić, u kogo,
