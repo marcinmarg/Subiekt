@@ -4,9 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kafelki – {% block title %}{% endblock %}</title>
+<script>if (localStorage.getItem('wyglad') === 'jasny') document.documentElement.classList.add('light');</script>
 <style>
-body{margin:0;min-height:100vh;display:flex;font:15px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;background:#e9ecf4;color:#12172b}
-main{width:min(560px,100%);margin:auto;padding:36px;background:#fff;border-radius:28px;box-sizing:border-box}
+:root{color-scheme:dark;--ink:#eef1fb;--muted:#a3abc4;--canvas:#0b0e16;--sheet:#141826;--field:#111522;--line:#343c56;--btn:#2a3148;--main:#4c5ff0;--accent:#93a5ff;--bad:#ff9aa9}
+:root.light{color-scheme:light;--ink:#12172b;--muted:#5a6178;--canvas:#d9deea;--sheet:#fff;--field:#fff;--line:#d3d8e6;--btn:#eff2f8;--main:#12172b;--accent:#2b4dff;--bad:#c0213f}
+body{margin:0;min-height:100vh;display:flex;font:15px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;background:var(--canvas);color:var(--ink)}
+main{width:min(560px,100%);margin:auto;padding:36px;background:var(--sheet);border-radius:28px;box-sizing:border-box}
 main.small{width:min(400px,100%)}
 .mark{display:grid;grid-template-columns:1fr 1fr;gap:5px;width:56px;height:56px;margin-bottom:22px}
 .mark i{border-radius:9px;background:#2b4dff}
@@ -15,16 +18,16 @@ h1{font:700 30px/1.15 "Segoe UI Variable Display","Segoe UI",system-ui,sans-seri
 h2{font-size:17px;margin:28px 0 10px}
 p{margin:0 0 18px}
 label{display:block;margin:0 0 14px}
-input:not([type=checkbox]),select{display:block;width:100%;box-sizing:border-box;margin-top:5px;font:inherit;padding:11px 14px;border:1px solid #d3d8e6;border-radius:12px;background:#fff}
-input[type=checkbox]{width:18px;height:18px;vertical-align:-4px;accent-color:#2b4dff}
-button{font:inherit;font-weight:600;padding:11px 20px;border:0;border-radius:12px;background:#f0f2f8;cursor:pointer}
-button.main{background:#12172b;color:#fff}
+input:not([type=checkbox]),select{display:block;width:100%;box-sizing:border-box;margin-top:5px;font:inherit;padding:11px 14px;border:1px solid var(--line);border-radius:12px;background:var(--field);color:inherit}
+input[type=checkbox]{width:18px;height:18px;vertical-align:-4px;accent-color:var(--accent)}
+button{font:inherit;font-weight:600;padding:11px 20px;border:0;border-radius:12px;background:var(--btn);color:inherit;cursor:pointer}
+button.main{background:var(--main);color:#fff}
 .small button.main{width:100%}
 :focus-visible{outline:3px solid #8ea2ff;outline-offset:2px}
-a{color:#2b4dff}
-small{color:#5a6178}
+a{color:var(--accent)}
+small{color:var(--muted)}
 #msg{min-height:1.5em;margin:14px 0 0}
-.error{color:#c0213f}
+.error{color:var(--bad)}
 @media(max-width:600px){main{padding:26px 20px;border-radius:0;min-height:100vh}}
 </style>
 </head>

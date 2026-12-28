@@ -1,6 +1,7 @@
-"""python test_app.py  (bez bazy)   |   python test_app.py --baza [kafelki|raporty|kreator]  (na żywej bazie; części można puścić równolegle)"""
+"""python test_app.py  (bez bazy)   |   python test_app.py --baza [kafelki|raporty|kreator|wykluczenia]  (na żywej bazie; części można puścić równolegle)"""
 import datetime as dt
 import os
+import re
 import sys
 import tempfile
 import time
@@ -13,6 +14,8 @@ os.environ["KAFELKI_CONFIG"] = os.path.join(TMP, "config.ini")  # testy nie rusz
 import app as web
 import builder
 import db
+import exclude
+import orders
 import pakiet
 import query
 import reports
@@ -44,6 +47,8 @@ def check_offline():
     check_settlements()
     check_ready_reports()
     check_builder()
+    check_exclude()
+    check_orders()
 
     check_access()
     check_package()
@@ -96,7 +101,7 @@ def check_access():
 def check_package():
     names = zipfile.ZipFile(pakiet.build(os.path.join(TMP, "k.zip"))).namelist()
     assert "Kafelki/app.py" in names
-    assert not [n for n in names if n.endswith(("config.ini", "pulpit.json")) or "test" in n], names
+    assert not [n for n in names if n.endswith((".ini", ".json")) or "test" in n], names
 
 
 def check_reports():
@@ -207,7 +212,7 @@ def check_ready_reports():
     assert web.group_label("3", {"3": "Dom"}) == "Dom (3)" and web.group_label("3", {}) == "Grupa 3"
     assert web.group_label("Podstawowa", {}) == "Podstawowa"
     for key, info in reports.CATALOG.items():  # pusta baza nie wywraca żadnego raportu
-        reports.build(key, {"assortment": ([], [], []), "cards": ([], []), "yearly": ([], [])}.get(info[4], []), today, p)
+        reports.build(key, {"assortment": ([], [], []), "cards": ([], []), "yearly": ([], []), "orders": ([], [])}.get(info[4], []), today, p)
     assert reports.overview([], [], [], [], ([], [], []), today)["history"] is None
     h = reports.history([(2025, dt.datetime(2025, 3, 5), 10, 12, 100, 120), (2026, dt.datetime(2026, 1, 2), 20, 20, 200, 200)], today)
     assert h["rows"][0] == ["2026", 20, 20, 200, 200] and h["rows"][1][0] == "2025 (od 05.03)"
@@ -235,6 +240,44 @@ def check_builder():
     assert [c["label"] for c in page["columns"]] == ["Towar", "2026-11", "2026-12", "Wartość netto razem", "Marża razem", "Wcześniej", "Zmiana"]
     assert page["rows"] == [["A", 100, 300, 400, 60, 200, 100]], page["rows"]
     assert page["kpis"][0]["value"] == 400
+
+
+def check_orders():
+    today = dt.datetime(2026, 12, 28)
+    day = lambda back: today - dt.timedelta(days=back)
+    daily = lambda s, group, back, qty: (s, group, day(back), qty, qty * 2)
+    raw = ([daily("A", "g", i, 1) for i in range(540)]                                  # codziennie sztuka
+           + [daily("B", "g", i, 100 if i == 30 else 1) for i in range(540)]            # to samo i jeden hurt
+           + [daily("C", "g", i, 1) for i in (3, 40)]                                   # za rzadko
+           + [daily("X", "s", i, 10 if i > 300 and (i - 364) % 364 >= 357 else 1) for i in range(540)])  # tydzień po dzisiejszym dniu rok temu był mocny
+    item = lambda s, qty, reserved=0: (s, s, "g", qty, reserved, 1, today, today, 5, "Dostawca")
+    rows = {r[1][0]: r for r in orders.plan(raw, [item("A", 5, 2), item("B", 0), item("C", 0), item("X", 0)], today, 7)["rows"]}
+    assert rows["A"] == ["Pewne", "A · A", "Dostawca", 3, 7.0, 4, 20, 8, "—"], rows["A"]
+    assert rows["B"][5] <= 8 and "C" not in rows and rows["X"][5] >= 10 and rows["X"][8] == "sezon", rows
+    goods = orders.prepare(raw, today)
+    assert orders.expected(goods, 7, 7)["A"][0] == orders.expected(orders.prepare([r for r in raw if r[2] <= day(7)], today), 7, 7)["A"][0], "podgląda przyszłość"
+    assert orders.accuracy({"A": goods["A"]}, 7) == 100
+
+
+def check_exclude():
+    exclude.PATH = os.path.join(TMP, "wykluczone.json")
+    items = [{"id": 7, "active": True}, {"id": 8, "active": False}]
+    sql = exclude.apply("SELECT 1 FROM dok__Dokument d JOIN nz__Finanse f ON 1=1 JOIN dok__Dokument /*wszystkie*/ d", items)
+    assert sql.count("NOT IN (7)") == 2 and "8" not in sql and sql.count("IS NULL") == 2
+    assert exclude.apply("FROM dok__Dokument d", items[1:]) == "FROM dok__Dokument d"
+    assert exclude.clean([{"id": "7"}]) == {7: True}
+    for bad in ({"id": 1}, [{"id": "1); DROP"}], [5], [{}]):
+        try:
+            exclude.clean(bad)
+        except ValueError:
+            continue
+        raise AssertionError(bad)
+    # każde zapytanie raportów musi dać się przefiltrować
+    for module in (reports, query, builder, stock, settle, orders):
+        text = open(module.__file__, encoding="utf-8").read()
+        for table, alias in (("dok__Dokument", "d"), ("nz__Finanse", "f")):
+            loose = [x for x in re.findall(rf"(?:FROM|JOIN) {table}(.{{0,20}})", text) if not re.match(rf" (/\*wszystkie\*/ )?{alias}\b", x)]
+            assert not loose, (module.__name__, table, loose)
 
 
 def database_client():
@@ -277,6 +320,10 @@ def check_reports_db(client):
         r = client.post("/api/report", json={"key": key, "from": "2026-12-01", "to": "2026-12-28", "compare": "prev"})
         assert r.status_code == 200, (key, r.json)
         print(f"{key}: {time.monotonic() - began:.1f}s, wierszy {len(r.json['rows'])} | {r.json['lead']}")
+    for cover in orders.HORIZONS:
+        r = client.post("/api/report", json={"key": "order_plan", "from": "2026-12-01", "to": "2026-12-28", "cover": cover}).json
+        print("zamówienie", cover, r["lead"], [(k["label"], k["value"]) for k in r["kpis"]])
+    assert client.post("/api/report", json={"key": "order_plan", "from": "2026-12-01", "to": "2026-12-28", "cover": 9}).status_code == 400
     r = client.post("/api/overview", json={})
     for row in r.json["history"]["rows"]:
         print("rok |", row)
@@ -289,6 +336,32 @@ def check_reports_db(client):
     month = client.post("/api/tile", json={"measure": "netto", "dimension": "brak",
                                            "from": "2026-12-01", "to": "2026-12-31"}).json["rows"][0][1]
     assert abs(sales["kpis"][0]["value"] - month) < 0.01, ("raport i kafelek", sales["kpis"][0]["value"], month)
+
+
+def check_exclude_db(client):
+    ask = lambda: client.post("/api/tile", json={"measure": "netto", "dimension": "brak", "from": "2026-01-01", "to": "2026-12-28"}).json["rows"][0][1]
+    exclude.save([])
+    everything = ask()
+    top = db.run("SELECT TOP 1 dok_PlatnikId FROM dok__Dokument WHERE dok_Typ = 11 AND dok_DataWyst >= '20260101' "
+                 "AND dok_PlatnikId IS NOT NULL GROUP BY dok_PlatnikId ORDER BY COUNT(*) DESC", [])[0][0]
+    saved = client.put("/api/excluded", json=[{"id": top}])
+    assert saved.status_code == 200 and saved.json[0]["name"] and client.get("/api/excluded").json == saved.json
+    without = ask()
+    own = db.run(f"SELECT SUM(p.ob_WartNetto * ISNULL(p.ob_Znak, 1)) FROM {reports._JOIN} WHERE d.dok_Typ IN (21,2,6,11) "
+                 "AND d.dok_Status <> 0 AND d.dok_PlatnikId = ? AND d.dok_DataWyst >= '20260101' AND d.dok_DataWyst < '20261229'", [top])[0][0]
+    assert abs(everything - own - without) < 0.01 and own > 0, (everything, own, without)
+    for key in reports.CATALOG:  # z filtrem działa każdy raport i nigdzie nie ma tej firmy
+        r = client.post("/api/report", json={"key": key, "from": "2026-01-01", "to": "2026-12-28", "compare": "prev"})
+        assert r.status_code == 200, (key, r.json)
+        if key in ("customers", "lost", "receivables", "payables", "suppliers", "unbilled", "goods_in", "punctuality", "returns"):
+            assert not [x for x in r.json["rows"] if saved.json[0]["name"] in [str(v).strip() for v in x]], key
+    r = client.post("/api/custom", json={"spec": {"source": "sprzedaz", "rows": ["klient"], "measures": ["netto"]}, "from": "2026-01-01", "to": "2026-12-28"})
+    assert abs(r.json["kpis"][0]["value"] - without) < 0.01
+    assert client.post("/api/overview", json={}).status_code == 200
+    client.put("/api/excluded", json=[{"id": top, "active": False}])
+    assert abs(ask() - everything) < 0.01
+    assert client.post("/api/contractors", json={"text": saved.json[0]["name"][:12]}).json
+    exclude.save([])
 
 
 def check_builder_db(client):
@@ -317,7 +390,7 @@ def check_builder_db(client):
 if __name__ == "__main__":
     check_offline()
     if "--baza" in sys.argv:
-        parts = {"kafelki": check_tiles_db, "raporty": check_reports_db, "kreator": check_builder_db}
+        parts = {"kafelki": check_tiles_db, "raporty": check_reports_db, "kreator": check_builder_db, "wykluczenia": check_exclude_db}
         for name in [a for a in sys.argv if a in parts] or parts:
             parts[name](database_client())
             print("OK baza:", name)

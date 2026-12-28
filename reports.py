@@ -948,7 +948,7 @@ def losses_sql(since):
 def cash_sql(today):
     """Dokumenty kasowe KP (17) i KW (18) z 12 miesięcy."""
     year, month = divmod(today.year * 12 + today.month - 12, 12)
-    return """SELECT YEAR(nzf_Data), MONTH(nzf_Data), nzf_Typ, COUNT(*), SUM(nzf_Wartosc) FROM nz__Finanse
+    return """SELECT YEAR(nzf_Data), MONTH(nzf_Data), nzf_Typ, COUNT(*), SUM(nzf_Wartosc) FROM nz__Finanse f
               WHERE nzf_Typ IN (17, 18) AND nzf_Data >= ? AND nzf_Data < ?
               GROUP BY YEAR(nzf_Data), MONTH(nzf_Data), nzf_Typ""", [dt.datetime(year, month + 1, 1), today + dt.timedelta(days=1)]
 
@@ -1247,6 +1247,7 @@ CATALOG = {
     "hours": ("Sprzedaż", "Godziny ruchu", "O której jest największy ruch?", "clock", "hours", True),
     "documents": ("Sprzedaż", "Dokumenty i płatności", "Paragony czy faktury, gotówka czy przelew?", "pie", "documents", True),
     "basket": ("Sprzedaż", "Kupowane razem", "Co klienci biorą w parze?", "basket", "pairs", True),
+    "order_plan": ("Towary", "Zamówienie na kolejny okres", "Co zamówić, żeby się sprzedało?", "basket", "orders", False),
     "prices": ("Towary", "Ceny do poprawy", "Gdzie cena sprzedaży jest za niska?", "percent", "cards", False),
     "audit": ("Towary", "Porządek w kartotece", "Czego brakuje w opisach towarów?", "alert", "cards", False),
     "suppliers": ("Towary", "Dostawcy", "U kogo kupujemy i ile?", "truck", "suppliers", True),
@@ -1259,7 +1260,7 @@ CATALOG = {
     "places": ("Klienci", "Skąd są klienci", "Z których miejscowości kupują?", "home", "places", False),
     "min_stock": ("Towary", "Stany minimalne", "Ile sztuk warto zawsze mieć?", "layers", "cards", False),
     "losses": ("Towary", "Braki i nadwyżki", "Co znika z magazynu?", "alert", "losses", False),
-    "reorder": ("Towary", "Co zamówić", "Czego zaraz zabraknie?", "truck", "snapshot", False),
+    "reorder": ("Towary", "Braki na półce", "Czego zaraz zabraknie?", "truck", "snapshot", False),
     "dead": ("Towary", "Martwy zapas", "Gdzie leżą zamrożone pieniądze?", "snow", "snapshot", False),
     "abc": ("Towary", "Analiza ABC", "Które towary są najważniejsze?", "star", "products", True),
     "rotation": ("Towary", "Rotacja i magazyn", "Jak szybko kręci się zapas?", "cycle", "snapshot", False),
@@ -1288,6 +1289,9 @@ def build(key, data, today, p):
         return suppliers(data, p)
     if key == "rotation":
         return rotation(data)
+    if key == "order_plan":
+        import orders  # orders korzysta z tego pliku
+        return orders.plan(*data, today, p.get("cover", 7))
     return globals()[key](data, today)
 
 

@@ -15,6 +15,8 @@ from flask.sessions import SecureCookieSessionInterface
 import account
 import builder
 import db
+import exclude
+import orders
 import query
 import reports
 import settle
@@ -58,7 +60,8 @@ _cache, _lock = {}, threading.Lock()
 
 
 def cached(sql, params):
-    """Wynik pamiętany minutę: kilka kafelków korzysta z jednego zapytania."""
+    """Wynik pamiętany minutę: kilka kafelków korzysta z jednego zapytania. Bez wykluczonych firm."""
+    sql = exclude.apply(sql)
     key = (db.load()["database"].get("database"), sql, tuple(params))
     with _lock:
         now = time.monotonic()
@@ -164,7 +167,7 @@ def tile():
         rows = named(rows, stock.FIELDS.index("grupa"))
         return jsonify(stock.report(key, rows, today, days, number(body.get("cover"), 30, 1, 365), text, limit))
     sql, params = query.build(body, body.get("from"), body.get("to"), doc_types("sales"), doc_types("purchases"))
-    rows = db.run(sql, params)
+    rows = db.run(exclude.apply(sql), params)
     dim = body.get("dimension")
     if dim == "brak":
         rows = [["", rows[0][0] or 0]]
@@ -195,6 +198,8 @@ def report_data(need, p, today):
         return cached(*reports.unbilled_sql(p["start"], p["end"]))
     if need == "goods_in":
         return cached(*reports.unbilled_sql(p["start"], p["end"], 10))
+    if need == "orders":
+        return cached(*orders.history_sql(today, sales)), report_data("snapshot", p, today)
     if need == "yearly":
         return cached(*reports.yearly_goods_sql(today, sales)), report_data("snapshot", p, today)
     if need == "newcomers":
@@ -237,7 +242,14 @@ def report():
         raise ValueError("Nie ma takiego raportu.")
     today = today_midnight()
     p = reports.periods(query.parse_date(body.get("from")), query.parse_date(body.get("to")), body.get("compare"))
+    p["cover"] = number(body.get("cover"), 7, 1, 30)
+    if p["cover"] not in orders.HORIZONS:
+        raise ValueError("Zamówienie można policzyć na 7, 14 albo 30 dni.")
     result = reports.build(key, report_data(reports.CATALOG[key][4], p, today), today, p)
+    skipped = sum(1 for x in exclude.load() if x["active"])
+    if key == "order_plan" and skipped:
+        result["note"] = ("Nie liczymy towaru, który wydajesz wykluczonym firmom. Jeśli zamawiasz także dla nich, "
+                          "odznacz je na chwilę w „Wykluczone firmy”. " + result["note"]).strip()
     if reports.CATALOG[key][5]:
         day = lambda d: d.strftime("%d.%m.%Y")
         result["period"] = f"{day(p['start'])} – {day(p['end'] - dt.timedelta(days=1))}"
@@ -284,6 +296,39 @@ def put_groups():
     return jsonify(ok=True)
 
 
+CONTRACTOR_SQL = """SELECT TOP 30 k.kh_Id, a.adr_Nazwa, a.adr_NIP, a.adr_Miejscowosc
+                    FROM kh__Kontrahent k JOIN adr__Ewid a ON a.adr_IdObiektu = k.kh_Id AND a.adr_TypAdresu = 1"""
+
+
+@app.post("/api/contractors")
+def contractors():
+    """Szukanie firm do wykluczenia po nazwie, NIP albo miejscowości."""
+    text = str((request.get_json(silent=True) or {}).get("text") or "").strip()[:80]
+    if len(text) < 2:
+        return jsonify([])
+    like = builder._like(text)
+    rows = db.run(f"{CONTRACTOR_SQL} WHERE a.adr_Nazwa LIKE ? OR REPLACE(a.adr_NIP, '-', '') LIKE ? OR a.adr_Miejscowosc LIKE ? "
+                  "ORDER BY a.adr_Nazwa", [like, like.replace("-", ""), like])
+    return jsonify([{"id": i, "name": (n or "").strip(), "nip": nip or "", "city": (c or "").strip()} for i, n, nip, c in rows])
+
+
+@app.get("/api/excluded")
+def get_excluded():
+    return jsonify(exclude.load())
+
+
+@app.put("/api/excluded")
+def put_excluded():
+    wanted = exclude.clean(request.get_json(silent=True))
+    names = {}
+    if wanted:  # nazwy bierzemy z Subiekta, nie z przeglądarki
+        names = {r[0]: r for r in db.run(CONTRACTOR_SQL.replace("TOP 30 ", "") + f" WHERE k.kh_Id IN ({','.join('?' * len(wanted))})", [*wanted])}
+    items = [{"id": i, "name": (names[i][1] or "").strip(), "nip": names[i][2] or "", "city": (names[i][3] or "").strip(), "active": on}
+             for i, on in wanted.items() if i in names]
+    exclude.save(items)
+    return jsonify(items)
+
+
 @app.get("/api/builder/options")
 def builder_options():
     sales = doc_types("sales")
@@ -307,7 +352,8 @@ def custom():
     types = doc_types("sales" if spec["source"] == "sprzedaz" else "purchases")
 
     def rows(a, b):
-        out = db.run(*builder.sql(spec, a, b, types))
+        text, params = builder.sql(spec, a, b, types)
+        out = db.run(exclude.apply(text), params)
         for i, dim in enumerate(spec["rows"]):
             if dim == "grupa":
                 out = named(out, i)

@@ -1,5 +1,14 @@
 # Historia zmian
 
+## 1.2.0 – 28.12.2026
+- Wykluczone firmy: lista, której nie liczy żaden raport ani kafelek; dodawanie, usuwanie, chwilowe wyłączenie.
+- Zamówienie na kolejny okres (tydzień, 2 tygodnie, miesiąc): ile się powinno sprzedać, ile zamówić, u kogo,
+  za ile i z jaką pewnością. Metoda wybrana testem na historii; raport pokazuje swoją ostatnią trafność.
+  Dawne „Co zamówić” nazywa się „Braki na półce”.
+- 22 gotowe zestawienia do kliknięcia (sprzedaż, zysk, zakupy, klienci); każde można dostosować i zapisać.
+- Ciemny wygląd domyślnie, jasny pod przyciskiem w menu.
+- „Pobierz do Excela” zapisuje to, co widać po wyszukaniu, a nie całą listę.
+
 ## 1.1.0 – 28.12.2026
 Nowy wygląd (właściciel: „jak sprzed 15 lat”): jasny panel treści na szarym tle, pastelowe kafle bez ramek,
 duży kafel sprzedaży z wykresem narastającym na przeglądzie, menu zwijane w sekcje z wyszukiwarką (Ctrl+K),

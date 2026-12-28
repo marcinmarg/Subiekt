@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kafelki – raporty z Subiekta</title>
+<script>if (localStorage.getItem('wyglad') === 'jasny') document.documentElement.classList.add('light');</script>
 <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
 </head>
 <body>
@@ -13,6 +14,7 @@
   <nav id="nav" aria-label="Raporty"></nav>
   <div class="side-foot">
     {% if local %}<a href="/ustawienia" data-icon="gear">Ustawienia</a>{% endif %}
+    <button id="theme" data-icon="sun">Jasny</button>
     <button id="logout" data-icon="exit">Wyloguj</button>
   </div>
 </aside>
@@ -20,6 +22,12 @@
   <header class="top">
     <button id="menu" class="icon-btn" aria-label="Menu" data-icon="menu"></button>
     <div class="heading"><h1 id="title"></h1><p id="question"></p></div>
+    <a id="skipped" class="button" href="#wykluczone" hidden></a>
+    <select id="cover" aria-label="Zamówienie na ile" hidden>
+      <option value="7">na tydzień</option>
+      <option value="14">na 2 tygodnie</option>
+      <option value="30">na miesiąc</option>
+    </select>
     <div id="period">
       <div class="segments" role="group" aria-label="Okres"></div>
       <select id="preset" aria-label="Okres">
@@ -62,6 +70,8 @@
 <script>const META = {{ meta|tojson }}, CATALOG = {{ catalog|tojson }};</script>
 <script src="{{ url_for('static', filename='tiles.js') }}"></script>
 <script src="{{ url_for('static', filename='builder.js') }}"></script>
+<script src="{{ url_for('static', filename='presets.js') }}"></script>
+<script src="{{ url_for('static', filename='exclude.js') }}"></script>
 <script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>
 </html>

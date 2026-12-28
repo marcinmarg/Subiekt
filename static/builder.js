@@ -3,16 +3,6 @@ let saved = [];
 let draft = {source: 'sprzedaz', rows: ['towar'], measures: ['netto', 'zysk', 'marza'], chart: 'hbar', limit: 500};
 let options = null;
 
-const EXAMPLES = {
-  'Najlepsze towary z marżą': {rows: ['towar'], measures: ['netto', 'zysk', 'marza', 'ilosc'], chart: 'hbar'},
-  'Grupy miesiąc po miesiącu': {rows: ['grupa'], measures: ['netto'], across: 'miesiac'},
-  'Sprzedawcy: teraz i wcześniej': {rows: ['sprzedawca'], measures: ['netto', 'zysk', 'dokumenty', 'srednia'], compare: 'prev', chart: 'bar'},
-  'Co i kiedy kupują klienci': {rows: ['klient', 'towar'], measures: ['netto', 'ilosc']},
-  'Rejestr dokumentów': {rows: ['dzien', 'dokument', 'klient'], measures: ['netto', 'brutto', 'zysk']},
-  'Zakupy u dostawców po miesiącach': {source: 'zakupy', rows: ['klient'], measures: ['netto'], across: 'miesiac'},
-  'Towary, które spadają rok do roku': {rows: ['towar'], measures: ['netto'], compare: 'year', minimum: '0'},
-};
-
 function select(label, value, entries, onchange) {
   const box = el('label', 'field'), input = el('select');
   for (const [v, text] of entries) { const o = el('option', '', text); o.value = v; input.append(o); }
@@ -40,13 +30,9 @@ function builderForm(result) {
   const dims = [['', '— brak —'], ...Object.entries(o.dimensions)];
   const rowSelect = (i, label) => select(label, draft.rows[i], dims, v => { draft.rows[i] = v; });
 
-  const examples = el('div', 'tools');
-  examples.append(el('span', 'muted', 'Gotowe przykłady:'));
-  for (const [name, spec] of Object.entries(EXAMPLES)) {
-    const b = el('button', 'chip', name);
-    b.onclick = () => { draft = {source: 'sprzedaz', limit: 500, ...structuredClone(spec), name}; openBuilder(); };
-    examples.append(b);
-  }
+  const examples = el('div', 'tools'), ready = el('a', 'button', 'Zacznij od gotowego zestawienia');
+  ready.href = '#gotowe';
+  examples.append(ready);
 
   const checks = el('div', 'checks');
   for (const [key, m] of Object.entries(o.measures)) {
@@ -102,7 +88,7 @@ async function fillReport(box, spec) {
   try {
     const data = await send('/api/custom', 'POST', {spec, from: $('#from').value, to: $('#to').value});
     box.replaceChildren();
-    renderInto(box, spec.name || 'Raport', data, '#00758a');
+    renderInto(box, spec.name || 'Raport', data, getComputedStyle(document.body).getPropertyValue('--tone').trim());
   } catch (e) { box.replaceChildren(el('p', 'error', e.message)); }
 }
 function runBuilder(box) {

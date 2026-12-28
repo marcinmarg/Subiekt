@@ -7,3 +7,4 @@ __pycache__/
 *.tmp
 *.log
 .impeccable/
+wykluczone.json

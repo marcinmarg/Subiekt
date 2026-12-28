@@ -12,6 +12,7 @@ def snapshot_sql(since, sales_types, purchase_types):
         raise ValueError("Ustaw typy dokumentów sprzedaży i zakupu w config.ini.")
     marks = lambda types: ",".join("?" * len(types))
     join = "dok__Dokument d JOIN dok_Pozycja p ON COALESCE(p.ob_DokHanId, p.ob_DokMagId) = d.dok_Id"
+    # cena zakupu zostaje także od wykluczonej firmy, inaczej towar straciłby wartość
     sql = f"""
         WITH stan AS (
             SELECT st_TowId, SUM(st_Stan) AS stan, SUM(st_StanRez) AS rez FROM tw_Stan GROUP BY st_TowId
@@ -26,7 +27,7 @@ def snapshot_sql(since, sales_types, purchase_types):
             SELECT p.ob_TowId, d.dok_DataWyst AS data, d.dok_PlatnikId AS dostawca,
                    p.ob_WartNetto / p.ob_IloscMag AS cena,
                    ROW_NUMBER() OVER (PARTITION BY p.ob_TowId ORDER BY d.dok_DataWyst DESC, d.dok_Id DESC) AS nr
-            FROM {join}
+            FROM {join.replace('dok__Dokument d', 'dok__Dokument /*wszystkie*/ d')}
             WHERE d.dok_Typ IN ({marks(purchase_types)}) AND d.dok_Status <> 0
               AND p.ob_IloscMag > 0 AND p.ob_WartNetto > 0 AND ISNULL(p.ob_Znak, 1) = 1
         )

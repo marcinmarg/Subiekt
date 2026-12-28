@@ -9,6 +9,7 @@ const ICONS = {
   snow: 'M12 2v20M4 7l16 10M20 7L4 17', star: 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z',
   cycle: 'M20 11a8 8 0 00-14-4L3 10M3 4v6h6M4 13a8 8 0 0014 4l3-3M21 20v-6h-6',
   tag: 'M3 12V3h9l9 9-9 9zM8 8h.01', alert: 'M12 3l10 18H2zM12 10v5M12 18h.01', pie: 'M12 3a9 9 0 109 9h-9zM15 3.5A9 9 0 0120.500 9H15z',
+  sun: 'M12 17a5 5 0 100-10 5 5 0 000 10zM12 1v3M12 20v3M1 12h3M20 12h3M4 4l2 2M18 18l2 2M20 4l-2 2M6 18l-2 2', ban: 'M12 21a9 9 0 100-18 9 9 0 000 18zM6 6l12 12',
   clock: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 7v5l3 2', arrow: 'M9 6l6 6-6 6', save: 'M12 4v11M7 11l5 5 5-5M5 20h14',
   edit: 'M4 20l1-4L16 5l3 3L8 19zM14 7l3 3', close: 'M6 6l12 12M18 6L6 18', info: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 11v5M12 8h.01',
   in: 'M12 3v12M7 10l5 5 5-5M4 21h16', out: 'M12 15V3M7 8l5-5 5 5M4 21h16', wallet: 'M3 7h16v12H3zM3 7l12-4v4M15 13h.01',
@@ -26,13 +27,16 @@ document.querySelectorAll('[data-icon]').forEach(e => e.prepend(icon(e.dataset.i
 const PAGES = {
   start: {section: 'Start', name: 'Przegląd', question: 'Jak idzie w tym miesiącu i co zrobić dzisiaj?', icon: 'home'},
   ...CATALOG,
+  gotowe: {section: 'Moje raporty', name: 'Gotowe zestawienia', question: 'Kliknij i zobacz. Każde można potem zmienić.', icon: 'layers'},
+  wykluczone: {section: 'Start', name: 'Wykluczone firmy', question: 'Których firm nie liczyć w raportach?', icon: 'ban'},
   builder: {section: 'Moje raporty', name: 'Kreator raportów', question: 'Złóż własny raport: bez SQL, z klikania.', icon: 'grid', period: true},
   pulpit: {section: 'Start', name: 'Mój pulpit', question: 'Twoje własne kafelki. Przeciągaj i zmieniaj rozmiar.', icon: 'grid', period: true},
 };
 
 // menu: sekcje zwijane, otwarta jest ta z bieżącym raportem
 const sections = {};
-for (const [key, p] of [['start', PAGES.start], ['pulpit', PAGES.pulpit], ['builder', PAGES.builder], ...Object.entries(CATALOG)]) {
+for (const [key, p] of [['start', PAGES.start], ['pulpit', PAGES.pulpit], ['wykluczone', PAGES.wykluczone],
+  ['gotowe', PAGES.gotowe], ['builder', PAGES.builder], ...Object.entries(CATALOG)]) {
   if (!sections[p.section]) {
     const box = el('section'), links = el('div', 'links');
     if (p.section !== 'Start') {
@@ -47,6 +51,7 @@ for (const [key, p] of [['start', PAGES.start], ['pulpit', PAGES.pulpit], ['buil
   }
   const a = el('a', '', p.name);
   a.href = '#' + key; a.dataset.section = p.section; a.dataset.page = key; a.dataset.find = `${p.name} ${p.question} ${p.section}`.toLowerCase();
+  if (key === 'gotowe') a.dataset.find += PRESETS.map(x => ` ${x.name} ${x.help}`).join('').toLowerCase();
   a.prepend(icon(p.icon));
   sections[p.section].append(a);
   if (key === 'builder') { const mine = el('div'); mine.id = 'mine'; sections[p.section].append(mine); }
@@ -88,8 +93,13 @@ function setPeriod() {
 
 Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
 Chart.defaults.font.size = 13;
-Chart.defaults.color = '#5a6178';
-const ROUND = ['#e08a00', '#00946a', '#8a5cf6', '#e0447c'], BEFORE = '#bcc4d9', SPENT = '#e08a00';
+let ROUND, BEFORE, SPENT;
+const css = name => getComputedStyle(document.body).getPropertyValue(name).trim();
+function paintCharts() {  // kolory wykresów idą z app.css, razem z wyglądem
+  Chart.defaults.color = css('--muted');
+  ROUND = ['--c2', '--c3', '--c4', '--c5'].map(css); BEFORE = css('--before'); SPENT = css('--c2');
+}
+paintCharts();
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let charts = [];
 
@@ -106,22 +116,22 @@ function drawChart(box, c, tone, hero) {
     g.addColorStop(0, hero ? 'rgba(255,255,255,.3)' : tone + '40'); g.addColorStop(1, hero ? 'rgba(255,255,255,0)' : tone + '00');
     return g;
   };
-  const ink = hero ? '#dbe1ff' : '#5a6178', grid = hero ? 'rgba(255,255,255,.14)' : '#e1e5ef';
+  const ink = hero ? '#dbe1ff' : css('--muted'), grid = hero ? 'rgba(255,255,255,.14)' : css('--grid');
   const compact = v => Number(v).toLocaleString('pl-PL', {notation: Math.abs(v) >= 10000 ? 'compact' : 'standard'});
   const value = {beginAtZero: true, border: {display: false}, grid: {color: grid}, ticks: {color: ink, maxTicksLimit: 6, callback: compact}};
-  const names = {border: {display: false}, grid: {display: false}, ticks: {color: ink, maxRotation: 0, autoSkipPadding: 14}};
+  const names = {border: {display: false}, grid: {display: false}, ticks: {color: ink, maxRotation: 0, autoSkip: !flat, autoSkipPadding: 14}};
   charts.push(new Chart(canvas, {
     type: flat ? 'bar' : c.kind,
     data: {labels: c.labels, datasets: c.series.map((s, i) => ({label: s.label, data: s.values,
       ...(line ? {borderColor: color(i), borderWidth: i ? 2 : 3, tension: .35, pointRadius: 0, pointHoverRadius: 6, pointBackgroundColor: color(i), fill: !i, backgroundColor: fade}
-        : round ? {backgroundColor: [tone, ...ROUND], borderWidth: 3, borderColor: '#f3f5fa', borderRadius: 6}
+        : round ? {backgroundColor: [tone, ...ROUND], borderWidth: 3, borderColor: css('--tile'), borderRadius: 6}
         : {backgroundColor: color(i), borderRadius: 7, maxBarThickness: flat ? 24 : 44, categoryPercentage: .72, barPercentage: .92})}))},
     options: {maintainAspectRatio: false, animation: calm ? false : {duration: 500}, indexAxis: flat ? 'y' : 'x', cutout: '68%',
       interaction: {mode: round ? 'nearest' : 'index', intersect: round, axis: flat ? 'y' : 'x'},
       plugins: {legend: {display: round || c.series.length > 1, position: round ? 'right' : hero ? 'bottom' : 'top', align: hero ? 'start' : round ? 'center' : 'end',
           labels: {usePointStyle: true, pointStyle: 'circle', boxHeight: 7, color: ink, padding: 16,
             ...(round ? {} : {generateLabels: ch => ch.data.datasets.map((d, i) => ({text: d.label, fillStyle: color(i), strokeStyle: color(i), fontColor: ink, pointStyle: 'circle', datasetIndex: i, hidden: !ch.isDatasetVisible(i)}))})}},
-        tooltip: {backgroundColor: '#12172b', padding: 12, cornerRadius: 12, boxPadding: 6, usePointStyle: true,
+        tooltip: {backgroundColor: '#05070d', padding: 12, cornerRadius: 12, boxPadding: 6, usePointStyle: true,
           callbacks: {label: x => x.raw == null ? null : `${round ? x.label : x.dataset.label}: ${fmt(x.raw, c.unit)}`}}},
       scales: round ? {} : flat ? {x: value, y: names} : {y: value, x: names}},
   }));
@@ -142,10 +152,10 @@ function tablePanel(name, data) {
   search.type = 'search'; search.placeholder = 'Szukaj na liście'; search.setAttribute('aria-label', 'Szukaj na liście');
   tools.append(el('h2', '', `Lista (${data.rows.length})`), search, save);
   const holder = el('div', 'scroll'), more = el('button', 'more', 'Pokaż więcej');
-  let limit = 50;
+  let limit = 50, rows = data.rows;
   const show = () => {
     const q = search.value.trim().toLowerCase();
-    const rows = q ? data.rows.filter(r => r.join(' ').toLowerCase().includes(q)) : data.rows;
+    rows = q ? data.rows.filter(r => r.join(' ').toLowerCase().includes(q)) : data.rows;
     holder.replaceChildren(rows.length ? tableOf(data.columns.map(c => c.label), rows.slice(0, limit),
       data.columns.map(c => v => v == null ? '—' : c.unit == null ? String(v) : fmt(v, c.unit)),
       data.columns.map(c => c.unit != null)) : el('p', 'muted', 'Nic nie pasuje.'));
@@ -153,7 +163,7 @@ function tablePanel(name, data) {
   };
   search.oninput = show;
   more.onclick = () => { limit += 200; show(); };
-  save.onclick = () => download(name, [data.columns.map(c => c.label), ...data.rows]);
+  save.onclick = () => download(name, [data.columns.map(c => c.label), ...rows]);  // to, co widać po wyszukaniu
   panel.append(tools, holder, more);
   show();
   return panel;
@@ -270,22 +280,33 @@ function renderInto(view, name, data, tone) {
   if (data.columns.length) view.append(data.rows.length ? tablePanel(name, data) : el('p', 'muted', 'Lista jest pusta.'));
 }
 
+// zestawienie "miesiąc po miesiącu" pożycza sobie 12 miesięcy, a po wyjściu wraca okres użytkownika
+let borrowed = null;
+function borrowPeriod(want) {
+  if (borrowed && borrowed.hash !== location.hash) { [$('#preset').value, $('#from').value, $('#to').value] = borrowed.period; borrowed = null; }
+  if (!want || borrowed) return;
+  borrowed = {hash: location.hash, period: [$('#preset').value, $('#from').value, $('#to').value]};
+  $('#preset').value = want; setPeriod();
+}
+
 let seq = 0;
 async function show() {
-  const hash = location.hash.slice(1), own = /^my-(\d+)$/.exec(hash);
-  const key = own || PAGES[hash] ? hash : 'start', mine = ++seq;
-  const p = own ? {section: 'Moje raporty', name: saved[own[1]]?.name ?? 'Mój raport', question: 'Twój zapisany raport.', period: true} : PAGES[key];
+  const hash = location.hash.slice(1), own = /^my-(\d+)$/.exec(hash), preset = PRESETS[/^gotowe-(\d+)$/.exec(hash)?.[1]];
+  const key = own || preset || PAGES[hash] ? hash : 'start', mine = ++seq;
+  borrowPeriod(preset?.period);
+  const p = own ? {section: 'Moje raporty', name: saved[own[1]]?.name ?? 'Mój raport', question: 'Twój zapisany raport.', period: true} : preset ? {section: 'Moje raporty', name: preset.name, question: preset.help, period: true} : PAGES[key];
   document.body.classList.remove('open');
   document.body.dataset.section = p.section;
   $('#title').textContent = p.name;
   $('#question').textContent = p.question;
   document.title = `Kafelki – ${p.name}`;
-  document.querySelectorAll('#nav a').forEach(a => a.dataset.page === key ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  document.querySelectorAll('#nav a').forEach(a => a.dataset.page === (preset ? 'gotowe' : key) ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   for (const [name, links] of Object.entries(sections)) links.previousElementSibling?.setAttribute('aria-expanded', String(name === p.section));
   $('#nav a[aria-current=page]')?.scrollIntoView({block: 'nearest'});
   document.querySelectorAll('.segments button').forEach(b => b.setAttribute('aria-pressed', b.dataset.value === $('#preset').value));
   $('#period').hidden = !p.period;
   $('#compare').hidden = !['sales_time', 'sellers'].includes(key);
+  $('#cover').hidden = key !== 'order_plan';
   $('#add').hidden = key !== 'pulpit';
   $('#grid').hidden = key !== 'pulpit';
   $('#view').hidden = key === 'pulpit';
@@ -293,21 +314,35 @@ async function show() {
   if (key === 'pulpit') return showTiles();
   if (key === 'builder') return openBuilder();
   if (own) return openSaved(+own[1]);
+  if (preset) return openPreset(PRESETS.indexOf(preset));
+  if (key === 'gotowe') return openPresets();
+  if (key === 'wykluczone') return openExcluded();
   $('#view').replaceChildren(waiting());
   try {
     const data = key === 'start' ? await send('/api/overview', 'POST', {})
-      : await send('/api/report', 'POST', {key, from: $('#from').value, to: $('#to').value, compare: $('#compare').value});
+      : await send('/api/report', 'POST', {key, from: $('#from').value, to: $('#to').value, compare: $('#compare').value, cover: $('#cover').value});
     if (mine !== seq) return;  // w międzyczasie wybrano coś innego
-    render(p.name, data, getComputedStyle(document.body).getPropertyValue('--tone').trim() || '#2b4dff');
+    render(p.name, data, getComputedStyle(document.body).getPropertyValue('--tone').trim() || '#6f86ff');
   } catch (e) {
     if (mine === seq) $('#view').replaceChildren(el('p', 'error', e.message));
   }
 }
 
-const changed = () => { localStorage.setItem('okres', JSON.stringify([$('#preset').value, $('#from').value, $('#to').value])); show(); };
+const changed = () => { if (borrowed) borrowed.period = [$('#preset').value, $('#from').value, $('#to').value]; localStorage.setItem('okres', JSON.stringify([$('#preset').value, $('#from').value, $('#to').value])); show(); };
 $('#preset').onchange = () => { setPeriod(); changed(); };
 $('#from').onchange = $('#to').onchange = () => { $('#preset').value = 'custom'; changed(); };
 $('#compare').onchange = show;
+$('#cover').value = localStorage.getItem('zamowienie') || '7';
+$('#cover').onchange = () => { localStorage.setItem('zamowienie', $('#cover').value); show(); };
+
+const light = () => document.documentElement.classList.contains('light');
+function nameTheme() { $('#theme').lastChild.textContent = light() ? 'Ciemny' : 'Jasny'; }
+$('#theme').onclick = () => {
+  document.documentElement.classList.toggle('light');
+  localStorage.setItem('wyglad', light() ? 'jasny' : 'ciemny');
+  nameTheme(); paintCharts(); show();
+};
+nameTheme();
 $('#menu').onclick = () => document.body.classList.toggle('open');
 $('#content').addEventListener('click', e => { if (!e.target.closest('#menu')) document.body.classList.remove('open'); });
 $('#logout').onclick = () => send('/logout', 'POST', {}).then(() => location.href = '/login');
@@ -316,4 +351,4 @@ addEventListener('hashchange', () => { show(); scrollTo(0, 0); });
 const period = JSON.parse(localStorage.getItem('okres') || 'null');
 if (period) [$('#preset').value, $('#from').value, $('#to').value] = period;
 setPeriod();
-loadSaved().then(show);
+Promise.all([loadSaved(), loadExcluded()]).then(show);

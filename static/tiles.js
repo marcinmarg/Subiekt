@@ -134,9 +134,9 @@ async function load(t) {
 
 // słowa-oceny w tabelach dostają kolor
 const BADGES = {
-  good: ['Inwestuj', 'Dobra cena, dobry ruch', 'Przyjął się', 'Wystarczy', 'Stali', 'Aktywni'],
-  info: ['Ma potencjał', 'Trzymaj', 'Warto pokazać', 'Za wcześnie', 'Jednorazowi'],
-  warn: ['Spada', 'Za tania', 'Idzie powoli', 'Stygnący'],
+  good: ['Inwestuj', 'Dobra cena, dobry ruch', 'Przyjął się', 'Wystarczy', 'Pewne', 'Stali', 'Aktywni'],
+  info: ['Ma potencjał', 'Trzymaj', 'Prawdopodobne', 'Warto pokazać', 'Za wcześnie', 'Jednorazowi'],
+  warn: ['Spada', 'Za tania', 'Idzie powoli', 'Niepewne', 'Stygnący'],
   bad: ['Wycofaj', 'Słaby towar', 'Stoi', 'Poniżej minimum', 'Utraceni'],
 };
 const badgeOf = Object.fromEntries(Object.entries(BADGES).flatMap(([k, list]) => list.map(v => [v, k])));
@@ -196,11 +196,11 @@ function draw(t) {
   t.chart = new Chart(canvas, {
     type: spec.view === 'linia' ? 'line' : 'bar',
     data: {labels: rows.map(r => nameOf(spec, r[0])), datasets: [{label, data: rows.map(r => r[1]),
-      backgroundColor: '#2b4dff', borderColor: '#2b4dff', borderWidth: spec.view === 'linia' ? 3 : 0, borderRadius: 7, maxBarThickness: 40, tension: .35, pointRadius: 0, pointHoverRadius: 6}]},
+      backgroundColor: css('--c1'), borderColor: css('--c1'), borderWidth: spec.view === 'linia' ? 3 : 0, borderRadius: 7, maxBarThickness: 40, tension: .35, pointRadius: 0, pointHoverRadius: 6}]},
     options: {maintainAspectRatio: false, animation: false, interaction: {mode: 'index', intersect: false},
       plugins: {legend: {display: false}, tooltip: {callbacks: {label: c => fmt(c.parsed.y, unit)}}},
       scales: {x: {border: {display: false}, grid: {display: false}, ticks: {callback(v) { const s = this.getLabelForValue(v); if (/^\d{4}-\d\d-\d\d$/.test(s)) return day(s).slice(0, 5); return s.length > 18 ? s.slice(0, 17) + '…' : s; }}},
-               y: {beginAtZero: true, border: {display: false}, grid: {color: '#e1e5ef'}}}},
+               y: {beginAtZero: true, border: {display: false}, grid: {color: css('--grid')}}}},
   });
 }
 

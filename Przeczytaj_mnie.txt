@@ -21,6 +21,13 @@ ZAPOMNIANE HASŁO
 W pliku config.ini usuń linię zaczynającą się od password_hash, uruchom program
 i ustaw hasło od nowa.
 
+WYKLUCZONE FIRMY
+Menu "Wykluczone firmy": dodaj np. własny sklep, a raporty przestaną liczyć jego dokumenty.
+
+ZAMÓWIENIE
+Towary > "Zamówienie na kolejny okres". Wybierz tydzień, 2 tygodnie albo miesiąc.
+To wyliczenie ze sprzedaży, nie gwarancja. Nie odejmuje zamówień już wysłanych do dostawców.
+
 UWAGI DO LICZB
 - Wartość zapasu to stan razy ostatnia cena zakupu netto (szacunek).
 - Należności i zobowiązania wynikają z wpłat zapisanych w Subiekcie.
