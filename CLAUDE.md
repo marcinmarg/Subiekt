@@ -15,6 +15,7 @@ szerokości kolumn. Filtry dat zapamiętane. Uruchomienie łatwe dla laika. Exe 
 - `python app.py` (port z `config.ini`, domyślnie 8090); w aplikacji Claude: preview `kafelki`
   (`..\.claude\launch.json`, jest poza repozytorium).
 - `python test_app.py` – testy bez bazy; `python test_app.py --baza` – także na bazie z `config.ini`.
+  Części `--baza kafelki`, `--baza raporty`, `--baza kreator` puszczaj równolegle (razem ok. pół minuty).
 - `python pakiet.py` – paczka `dist/Kafelki.zip`. **Nowy plik programu trzeba dopisać do listy w `pakiet.py`.**
 - Serwer trzyma stary kod i szablony: po zmianie restart.
 - Do oglądania ekranów: druga instancja na innym porcie z tymczasowym configiem (`KAFELKI_CONFIG=...`),
@@ -43,18 +44,29 @@ Lokalne, poza repozytorium: `config.ini`, `pulpit.json`, `moje_raporty.json`, `g
 - Sprzedaż z nabywcą to zwykle mała część paragonów; raporty klientów mówią to wprost.
 - Baza tylko do odczytu (wyłącznie SELECT). Na serwerze nic nie zmieniać bez zgody.
 
+- Kasa: `nz__Finanse` typ 17 KP, 18 KW. RW to typ dokumentu 13, PW 12. Godzina paragonu: `dok_FiskalizacjaData`.
+- Karta (`dok_KwKarta`) bywa pusta, bo kasa zapisuje wszystko jako gotówkę.
+
+## Wygląd (od 1.1.0)
+Właściciel odrzucił: granatowe menu, kolorowy pasek nagłówka i kafle w pełnych, ciemnych kolorach („sprzed 15 lat”),
+a wcześniej wersję bez kolorów („nijaka”). Obowiązuje: biały panel na szarym tle, pastelowe kafle, jeden mocny
+kafel na przeglądzie, kolor sekcji w `--tone`/`--tint`, bez ramek i cieni. Zmienne kolorów są na górze `app.css`.
+Oceny w tabelach (Inwestuj, Stoi…) koloruje lista `BADGES` w `tiles.js`: nową ocenę trzeba tam dopisać.
+
 ## Progi przyjęte przez nas (można zmieniać)
 Co zamówić: min. 3 szt. sprzedane w 90 dni, bez kaucji. Asortyment: „dobrze schodzi” ≥10 szt./90 dni,
-wysoka marża ≥45%, porównanie z tymi samymi dniami rok wcześniej. Ceny do poprawy: marża <10%.
+Stan minimalny: 14 dni sprzedaży. Nowy towar: pierwszy zakup w 120 dniach. Wysoka marża ≥45%, porównanie z tymi samymi dniami rok wcześniej. Ceny do poprawy: marża <10%.
 
 ## Konkurencja (stan z 28.12.2026, ze stron producentów)
 Artoit: ok. 60 gotowych raportów, ok. 690 zł netto/rok, program Windows. vizQa: dashboardy w abonamencie
-ok. 1600 zł/mies. Żaden nie pokazuje kreatora dla użytkownika – to nasz wyróżnik obok prostoty i telefonu.
+ok. 1600 zł/mies., bez samodzielnej edycji. natopie.pl: jeden zestaw raportów, 710 zł. Netsetup: stany minimalne, 590 zł,
+zapisuje je do Subiekta (my tylko czytamy). Itdoors Eyes: 199 zł, wysyłka raportów mailem, opis sugeruje własne raporty.
+Poza Itdoors żaden nie pokazuje kreatora dla użytkownika – to nasz wyróżnik obok prostoty i telefonu.
 
 ## Otwarte sprawy
 - Właściciel ma sprawdzić należności na kilku dokumentach w Subiekcie.
-- Niesprawdzone: inny komputer, prawdziwy telefon, przycisk „Pobierz do Excela” po przebudowie,
+- Niesprawdzone: inny komputer, prawdziwy telefon,
   liczby wobec zestawień Subiekta.
 - Przed sprzedażą: konto SQL tylko do odczytu zamiast `sa`, nazwa i cena produktu, licencjonowanie.
-- Nie zrobione z listy konkurencji: prognozy (właściciel nie chce), kasa i bank, limity kredytowe,
-  stany min/max, raporty księgowe, wiele magazynów.
+- Nie zrobione z listy konkurencji: prognozy (właściciel nie chce), stan konta bankowego, limity
+  kredytowe, zapis stanów minimalnych do Subiekta, raporty mailem, raporty księgowe, wiele firm i magazynów.

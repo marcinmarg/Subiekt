@@ -34,7 +34,7 @@ function bigNumber(t, value, unit, fallback, detail) {
 
 function fmt(v, unit) {
   const digits = unit === 'zł' ? 2 : unit === '%' ? 1 : 0;
-  const n = Number(v).toLocaleString('pl-PL', {minimumFractionDigits: digits, maximumFractionDigits: unit === 'szt.' ? 2 : digits});
+  const n = Number(v).toLocaleString('pl-PL', {useGrouping: 'always', minimumFractionDigits: digits, maximumFractionDigits: unit === 'szt.' ? 2 : digits});
   return unit ? n + ' ' + unit : n;
 }
 const titleOf = t => t.title || META.measures[t.measure].label + (META.measures[t.measure].report || t.dimension === 'brak' ? '' : ' · ' + META.dimensions[t.dimension].label.toLowerCase());
@@ -61,8 +61,9 @@ function makeTile(spec) {
   const head = el('div', 'head');
   t.title = el('b');
   head.append(t.title);
-  for (const [label, hint, fn] of [['⤓', 'Pobierz do Excela (CSV)', () => csv(t)], ['✎', 'Edytuj', () => edit(t)], ['✕', 'Usuń', () => remove(t)]]) {
-    const b = el('button', '', label);
+  for (const [label, hint, fn] of [['save', 'Pobierz do Excela (CSV)', () => csv(t)], ['edit', 'Edytuj', () => edit(t)], ['close', 'Usuń', () => remove(t)]]) {
+    const b = el('button');
+    b.append(icon(label));
     b.title = hint; b.setAttribute('aria-label', hint); b.onclick = fn;
     head.append(b);
   }
@@ -70,7 +71,7 @@ function makeTile(spec) {
   t.when = el('div', 'when');
   const grip = el('div', 'grip');
   t.node.append(head, t.when, t.body, grip);
-  head.addEventListener('pointerdown', e => { if (e.target.tagName !== 'BUTTON') move(t, e); });
+  head.addEventListener('pointerdown', e => { if (!e.target.closest('button')) move(t, e); });
   grip.addEventListener('pointerdown', e => resize(t, e));
   place(t);
   return t;
@@ -102,7 +103,7 @@ function move(t, e) {
 
 function resize(t, e) {
   const grid = $('#grid'), gap = 12;
-  const col = (grid.clientWidth - 32 - 11 * gap) / 12 + gap, row = 70 + gap;
+  const col = (grid.clientWidth - 64 - 11 * gap) / 12 + gap, row = 70 + gap;
   const box = t.node.getBoundingClientRect();
   track(e, ev => {
     t.spec.w = Math.max(2, Math.min(12, Math.round((ev.clientX - box.left) / col)));
@@ -131,18 +132,34 @@ async function load(t) {
   }
 }
 
+// słowa-oceny w tabelach dostają kolor
+const BADGES = {
+  good: ['Inwestuj', 'Dobra cena, dobry ruch', 'Przyjął się', 'Wystarczy', 'Stali', 'Aktywni'],
+  info: ['Ma potencjał', 'Trzymaj', 'Warto pokazać', 'Za wcześnie', 'Jednorazowi'],
+  warn: ['Spada', 'Za tania', 'Idzie powoli', 'Stygnący'],
+  bad: ['Wycofaj', 'Słaby towar', 'Stoi', 'Poniżej minimum', 'Utraceni'],
+};
+const badgeOf = Object.fromEntries(Object.entries(BADGES).flatMap(([k, list]) => list.map(v => [v, k])));
+
 function tableOf(labels, rows, formats, numeric) {
   const table = el('table'), head = table.createTHead().insertRow(), tbody = table.createTBody();
   const fill = list => tbody.replaceChildren(...list.map(row => {
-    const tr = el('tr'); tr.append(...row.map((v, i) => el('td', numeric[i] ? 'num' : '', formats[i](v)))); return tr;
+    const tr = el('tr'); tr.append(...row.map((v, i) => {
+      const td = el('td', numeric[i] ? 'num' : ''), kind = badgeOf[v];
+      td.append(kind ? el('span', 'badge ' + kind, v) : formats[i](v)); return td;
+    })); return tr;
   }));
   let col = -1, dir = 1;
   labels.forEach((text, i) => {
     const th = el('th', numeric[i] ? 'num' : ''), box = el('div', 'th', text);  // div daje zmianę szerokości kolumny
     th.append(box);
+    th.tabIndex = 0;
+    th.onkeydown = e => { if (e.key === 'Enter') th.onclick(e); };
     th.onclick = e => {
       if (e.clientX > box.getBoundingClientRect().right - 16) return;  // uchwyt szerokości, nie sortuj
-      dir = col === i ? -dir : 1; col = i;
+      dir = col === i ? -dir : numeric[i] ? -1 : 1; col = i;
+      head.querySelectorAll('th').forEach(x => x.removeAttribute('aria-sort'));
+      th.setAttribute('aria-sort', dir > 0 ? 'ascending' : 'descending');
       fill([...rows].sort((a, b) => dir * (numeric[i] ? (a[i] ?? 0) - (b[i] ?? 0) : String(a[i] ?? '').localeCompare(String(b[i] ?? ''), 'pl'))));
     };
     head.append(th);
@@ -179,11 +196,11 @@ function draw(t) {
   t.chart = new Chart(canvas, {
     type: spec.view === 'linia' ? 'line' : 'bar',
     data: {labels: rows.map(r => nameOf(spec, r[0])), datasets: [{label, data: rows.map(r => r[1]),
-      backgroundColor: '#2563eb', borderColor: '#2563eb', borderWidth: spec.view === 'linia' ? 2 : 0, borderRadius: 4, pointRadius: 3}]},
+      backgroundColor: '#2b4dff', borderColor: '#2b4dff', borderWidth: spec.view === 'linia' ? 3 : 0, borderRadius: 7, maxBarThickness: 40, tension: .35, pointRadius: 0, pointHoverRadius: 6}]},
     options: {maintainAspectRatio: false, animation: false, interaction: {mode: 'index', intersect: false},
       plugins: {legend: {display: false}, tooltip: {callbacks: {label: c => fmt(c.parsed.y, unit)}}},
-      scales: {x: {grid: {display: false}, ticks: {callback(v) { const s = this.getLabelForValue(v); return s.length > 18 ? s.slice(0, 17) + '…' : s; }}},
-               y: {beginAtZero: true, grid: {color: '#e2e2de'}}}},
+      scales: {x: {border: {display: false}, grid: {display: false}, ticks: {callback(v) { const s = this.getLabelForValue(v); if (/^\d{4}-\d\d-\d\d$/.test(s)) return day(s).slice(0, 5); return s.length > 18 ? s.slice(0, 17) + '…' : s; }}},
+               y: {beginAtZero: true, border: {display: false}, grid: {color: '#e1e5ef'}}}},
   });
 }
 

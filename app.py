@@ -193,6 +193,26 @@ def report_data(need, p, today):
         return cached(*reports.returns_sql(p["start"], p["end"]))
     if need == "unbilled":
         return cached(*reports.unbilled_sql(p["start"], p["end"]))
+    if need == "goods_in":
+        return cached(*reports.unbilled_sql(p["start"], p["end"], 10))
+    if need == "yearly":
+        return cached(*reports.yearly_goods_sql(today, sales)), report_data("snapshot", p, today)
+    if need == "newcomers":
+        return cached(*reports.newcomers_sql(today - dt.timedelta(days=120), sales, buying))
+    if need == "seasons":
+        return named(cached(*reports.seasons_sql(today, sales)), 0)
+    if need == "hours":
+        return cached(*reports.hours_sql(p["start"], p["end"], sales))
+    if need == "documents":
+        return cached(*reports.documents_sql(p["start"], p["end"], sales))
+    if need == "punctuality":
+        return cached(*reports.punctuality_sql(today - dt.timedelta(days=730)))
+    if need == "places":
+        return cached(*reports.places_sql(today, sales))
+    if need == "losses":
+        return cached(*reports.losses_sql(today - dt.timedelta(days=365)))
+    if need == "cash":
+        return cached(*reports.cash_sql(today))
     if need == "suppliers":
         return cached(*reports.suppliers_sql(p["prev_start"], p["end"], buying))
     if need == "cards":
@@ -202,7 +222,7 @@ def report_data(need, p, today):
     if need == "assortment":
         start, end = today - dt.timedelta(days=89), today + dt.timedelta(days=1)
         year = dt.timedelta(days=364)
-        return (cached(*reports.products_sql(start, end, sales)), cached(*reports.products_sql(start - year, end - year, sales)),
+        return (named(cached(*reports.products_sql(start, end, sales)), 2), cached(*reports.products_sql(start - year, end - year, sales)),
                 report_data("snapshot", p, today))
     if need == "settle":
         return cached(settle.SQL, [])

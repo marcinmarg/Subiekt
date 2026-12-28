@@ -9,6 +9,8 @@ const ICONS = {
   snow: 'M12 2v20M4 7l16 10M20 7L4 17', star: 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z',
   cycle: 'M20 11a8 8 0 00-14-4L3 10M3 4v6h6M4 13a8 8 0 0014 4l3-3M21 20v-6h-6',
   tag: 'M3 12V3h9l9 9-9 9zM8 8h.01', alert: 'M12 3l10 18H2zM12 10v5M12 18h.01', pie: 'M12 3a9 9 0 109 9h-9zM15 3.5A9 9 0 0120.500 9H15z',
+  clock: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 7v5l3 2', arrow: 'M9 6l6 6-6 6', save: 'M12 4v11M7 11l5 5 5-5M5 20h14',
+  edit: 'M4 20l1-4L16 5l3 3L8 19zM14 7l3 3', close: 'M6 6l12 12M18 6L6 18', info: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 11v5M12 8h.01',
   in: 'M12 3v12M7 10l5 5 5-5M4 21h16', out: 'M12 15V3M7 8l5-5 5 5M4 21h16', wallet: 'M3 7h16v12H3zM3 7l12-4v4M15 13h.01',
   gear: 'M12 15a3 3 0 100-6 3 3 0 000 6zM19 12l2-1-2-4-2 1-2-1-.5-3h-5L9 7 7 8 5 7l-2 4 2 1-2 1 2 4 2-1 2 1 .5 3h5l.5-3 2-1 2 1 2-4z',
   exit: 'M10 4H4v16h6M15 8l4 4-4 4M19 12H9', menu: 'M4 6h16M4 12h16M4 18h16', idea: 'M9 18h6M10 21h4M12 3a6 6 0 00-4 10.500c1 1 1 1.500 1 2.500h6c0-1 0-1.500 1-2.500A6 6 0 0012 3z',
@@ -28,14 +30,48 @@ const PAGES = {
   pulpit: {section: 'Start', name: 'Mój pulpit', question: 'Twoje własne kafelki. Przeciągaj i zmieniaj rozmiar.', icon: 'grid', period: true},
 };
 
-let section = '';
+// menu: sekcje zwijane, otwarta jest ta z bieżącym raportem
+const sections = {};
 for (const [key, p] of [['start', PAGES.start], ['pulpit', PAGES.pulpit], ['builder', PAGES.builder], ...Object.entries(CATALOG)]) {
-  if (p.section !== section) { section = p.section; if (section !== 'Start') $('#nav').append(el('h2', '', section)); }
+  if (!sections[p.section]) {
+    const box = el('section'), links = el('div', 'links');
+    if (p.section !== 'Start') {
+      const toggle = el('button');
+      toggle.append(el('span', '', p.section), icon('arrow'));
+      toggle.setAttribute('aria-expanded', 'false');
+      toggle.onclick = () => toggle.setAttribute('aria-expanded', toggle.getAttribute('aria-expanded') === 'false');
+      box.append(toggle);
+    }
+    box.append(links); $('#nav').append(box);
+    sections[p.section] = links;
+  }
   const a = el('a', '', p.name);
-  a.href = '#' + key; a.dataset.section = p.section; a.dataset.page = key;
+  a.href = '#' + key; a.dataset.section = p.section; a.dataset.page = key; a.dataset.find = `${p.name} ${p.question} ${p.section}`.toLowerCase();
   a.prepend(icon(p.icon));
-  $('#nav').append(a);
-  if (key === 'builder') { const mine = el('div'); mine.id = 'mine'; $('#nav').append(mine); }
+  sections[p.section].append(a);
+  if (key === 'builder') { const mine = el('div'); mine.id = 'mine'; sections[p.section].append(mine); }
+}
+$('#find').oninput = () => {
+  const q = $('#find').value.trim().toLowerCase();
+  $('#nav').classList.toggle('searching', !!q);
+  document.querySelectorAll('#nav a').forEach(a => a.hidden = !!q && !(a.dataset.find ?? a.textContent.toLowerCase()).includes(q));
+  Object.values(sections).forEach(links => links.parentElement.hidden = !links.querySelector('a:not([hidden])'));
+};
+$('#find').onkeydown = e => {
+  if (e.key === 'Enter') $('#nav a:not([hidden])')?.click();
+  if (e.key === 'Escape') { $('#find').value = ''; $('#find').oninput(); }
+};
+addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); document.body.classList.add('open'); $('#find').select(); }
+});
+
+// przyciski okresu sterują listą #preset (na wąskim ekranie widać samą listę)
+for (const o of $('#preset').options) {
+  if (o.value === 'custom') continue;
+  const b = el('button', '', {prev: 'Poprzedni', d30: '30 dni', y1: '12 miesięcy'}[o.value] ?? o.text);
+  b.dataset.value = o.value; b.title = o.text;
+  b.onclick = () => { $('#preset').value = o.value; $('#preset').onchange(); };
+  $('.segments').append(b);
 }
 
 function setPeriod() {
@@ -50,26 +86,44 @@ function setPeriod() {
   $('#from').value = iso(a); $('#to').value = iso(b);
 }
 
-const COLORS = ['#2563eb', '#c7cfe0', '#f59e0b', '#8b5cf6', '#10b981'];
+Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+Chart.defaults.font.size = 13;
+Chart.defaults.color = '#5a6178';
+const ROUND = ['#e08a00', '#00946a', '#8a5cf6', '#e0447c'], BEFORE = '#bcc4d9', SPENT = '#e08a00';
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let charts = [];
 
-function drawChart(box, c, tone) {
+function drawChart(box, c, tone, hero) {
   const canvas = el('canvas');
   canvas.setAttribute('role', 'img');
-  canvas.setAttribute('aria-label', c.series.map(s => s.label).join(', ') + '. Te same liczby są w tabeli niżej.');
+  canvas.setAttribute('aria-label', c.series.map(s => s.label).join(', ') + (hero ? '' : '. Te same liczby są w tabeli niżej.'));
   box.append(canvas);
-  const round = c.kind === 'doughnut', flat = c.kind === 'hbar';
-  const value = {beginAtZero: true, grid: {color: '#e8ebf3'}, ticks: {callback: v => Number(v).toLocaleString('pl-PL')}};
+  const round = c.kind === 'doughnut', flat = c.kind === 'hbar', line = c.kind === 'line';
+  const color = i => hero ? ['#fff', '#8fa2ff'][i] : i === 0 ? tone : c.series[i].label.startsWith('Wy') ? SPENT : BEFORE;
+  const fade = ({chart}) => {  // miękkie wypełnienie pod linią
+    if (!chart.chartArea) return 'transparent';
+    const g = chart.ctx.createLinearGradient(0, chart.chartArea.top, 0, chart.chartArea.bottom);
+    g.addColorStop(0, hero ? 'rgba(255,255,255,.3)' : tone + '40'); g.addColorStop(1, hero ? 'rgba(255,255,255,0)' : tone + '00');
+    return g;
+  };
+  const ink = hero ? '#dbe1ff' : '#5a6178', grid = hero ? 'rgba(255,255,255,.14)' : '#e1e5ef';
+  const compact = v => Number(v).toLocaleString('pl-PL', {notation: Math.abs(v) >= 10000 ? 'compact' : 'standard'});
+  const value = {beginAtZero: true, border: {display: false}, grid: {color: grid}, ticks: {color: ink, maxTicksLimit: 6, callback: compact}};
+  const names = {border: {display: false}, grid: {display: false}, ticks: {color: ink, maxRotation: 0, autoSkipPadding: 14}};
   charts.push(new Chart(canvas, {
     type: flat ? 'bar' : c.kind,
-    data: {labels: c.labels, datasets: c.series.map((s, i) => ({label: s.label, data: s.values, borderRadius: round ? 0 : 5,
-      borderWidth: round ? 2 : 0, borderColor: '#fff',
-      backgroundColor: round ? [tone, '#f59e0b', '#94a3b8', '#8b5cf6', '#10b981'] : i ? COLORS[c.series[i].label === 'Wydatki' ? 2 : 1] : tone}))},
-    options: {maintainAspectRatio: false, animation: false, indexAxis: flat ? 'y' : 'x',
+    data: {labels: c.labels, datasets: c.series.map((s, i) => ({label: s.label, data: s.values,
+      ...(line ? {borderColor: color(i), borderWidth: i ? 2 : 3, tension: .35, pointRadius: 0, pointHoverRadius: 6, pointBackgroundColor: color(i), fill: !i, backgroundColor: fade}
+        : round ? {backgroundColor: [tone, ...ROUND], borderWidth: 3, borderColor: '#f3f5fa', borderRadius: 6}
+        : {backgroundColor: color(i), borderRadius: 7, maxBarThickness: flat ? 24 : 44, categoryPercentage: .72, barPercentage: .92})}))},
+    options: {maintainAspectRatio: false, animation: calm ? false : {duration: 500}, indexAxis: flat ? 'y' : 'x', cutout: '68%',
       interaction: {mode: round ? 'nearest' : 'index', intersect: round, axis: flat ? 'y' : 'x'},
-      plugins: {legend: {display: round || c.series.length > 1, position: round ? 'right' : 'top'},
-        tooltip: {callbacks: {label: x => `${round ? x.label : x.dataset.label}: ${fmt(x.raw, c.unit)}`}}},
-      scales: round ? {} : flat ? {x: value, y: {grid: {display: false}}} : {y: value, x: {grid: {display: false}}}},
+      plugins: {legend: {display: round || c.series.length > 1, position: round ? 'right' : hero ? 'bottom' : 'top', align: hero ? 'start' : round ? 'center' : 'end',
+          labels: {usePointStyle: true, pointStyle: 'circle', boxHeight: 7, color: ink, padding: 16,
+            ...(round ? {} : {generateLabels: ch => ch.data.datasets.map((d, i) => ({text: d.label, fillStyle: color(i), strokeStyle: color(i), fontColor: ink, pointStyle: 'circle', datasetIndex: i, hidden: !ch.isDatasetVisible(i)}))})}},
+        tooltip: {backgroundColor: '#12172b', padding: 12, cornerRadius: 12, boxPadding: 6, usePointStyle: true,
+          callbacks: {label: x => x.raw == null ? null : `${round ? x.label : x.dataset.label}: ${fmt(x.raw, c.unit)}`}}},
+      scales: round ? {} : flat ? {x: value, y: names} : {y: value, x: names}},
   }));
 }
 
@@ -84,7 +138,7 @@ function download(name, rows) {
 }
 
 function tablePanel(name, data) {
-  const panel = el('section', 'panel'), tools = el('div', 'tools'), search = el('input'), save = el('button', '', 'Pobierz do Excela');
+  const panel = el('section', 'panel table'), tools = el('div', 'tools'), search = el('input'), save = el('button', '', 'Pobierz do Excela');
   search.type = 'search'; search.placeholder = 'Szukaj na liście'; search.setAttribute('aria-label', 'Szukaj na liście');
   tools.append(el('h2', '', `Lista (${data.rows.length})`), search, save);
   const holder = el('div', 'scroll'), more = el('button', 'more', 'Pokaż więcej');
@@ -105,16 +159,24 @@ function tablePanel(name, data) {
   return panel;
 }
 
+function deltaOf(k) {
+  if (k.delta == null) return '';
+  const up = k.delta > 0, ok = Math.abs(k.delta) < 1 || up === (k.good === 'up');
+  return el('em', 'delta ' + (ok ? 'good' : 'bad'), `${up ? '▲' : '▼'} ${fmt(Math.abs(k.delta), '%')} ${up ? 'więcej' : 'mniej'}`);
+}
 function kpiCard(k) {
   const card = el('div', 'kpi');
   card.dataset.n = kpiCard.n = (kpiCard.n || 0) % 5 + 1;
-  card.append(el('span', '', k.label), el('b', '', fmt(k.value, k.unit === 'dni' ? 'dni' : k.unit)));
-  if (k.delta != null) {
-    const up = k.delta > 0, ok = Math.abs(k.delta) < 1 || up === (k.good === 'up');
-    card.append(el('em', 'delta ' + (ok ? 'good' : 'bad'), `${up ? '▲' : '▼'} ${fmt(Math.abs(k.delta), '%')} ${up ? 'więcej' : 'mniej'}`));
-  }
-  card.append(el('small', '', k.help));
+  // grosze przy dużych kwotach tylko przeszkadzają, dokładna kwota jest w dymku
+  const value = el('b', '', k.unit === 'zł' && Math.abs(k.value) >= 1000 ? fmt(Math.round(k.value)) + ' zł' : fmt(k.value, k.unit));
+  value.title = fmt(k.value, k.unit);
+  card.append(el('span', '', k.label), value, deltaOf(k), el('small', '', k.help));
   return card;
+}
+function heroCard(k, c) {
+  const card = el('div', 'hero'), box = el('div', 'chart');
+  card.append(el('span', '', k.label), el('b', '', fmt(Math.round(k.value)) + ' zł'), deltaOf(k), box, el('small', '', 'Suma sprzedaży netto, dzień po dniu'));
+  return [card, box];
 }
 
 function groupEditor() {
@@ -140,8 +202,16 @@ function groupEditor() {
   return box;
 }
 
+function waiting() {
+  const box = el('div', 'wait');
+  box.setAttribute('role', 'status'); box.setAttribute('aria-label', 'Liczę…');
+  box.append(...Array.from({length: 6}, () => el('i')));
+  return box;
+}
+
 function render(name, data, tone) {
   $('#view').replaceChildren();
+  $('#view').classList.remove('enter'); void $('#view').offsetWidth; $('#view').classList.add('enter');
   renderInto($('#view'), name, data, tone);
 }
 
@@ -152,22 +222,11 @@ function renderInto(view, name, data, tone) {
   if (data.period) lead.append(el('small', '', data.period));
   view.append(lead);
   if (data.note) view.append(el('div', 'note', data.note));
-  if (data.kpis.length) { const k = el('div', 'kpis'); k.append(...data.kpis.map(kpiCard)); view.append(k); }
-  if (data.history) {
-    const pair = el('div', 'pair');
-    view.append(el('h2', '', 'Poprzednie lata'), el('p', '', data.history.lead), pair);
-    for (const c of data.history.charts) {
-      const panel = el('section', 'panel'), box = el('div', 'chart');
-      panel.append(el('h2', '', c.title), box); pair.append(panel);
-      drawChart(box, c, tone);
-    }
-    const panel = el('section', 'panel'), scroll = el('div', 'scroll');
-    scroll.append(tableOf(data.history.columns.map(c => c.label), data.history.rows,
-      data.history.columns.map(c => v => c.unit == null ? String(v) : fmt(v, c.unit)),
-      data.history.columns.map(c => c.unit != null)));
-    panel.append(scroll, el('small', 'muted', data.history.note));
-    view.append(panel);
-  }
+  if (data.hero) {
+    const bento = el('div', 'bento'), [first, ...rest] = data.kpis, [card, box] = heroCard(first, data.hero);
+    bento.append(card, ...rest.map(kpiCard)); view.append(bento);
+    drawChart(box, data.hero, tone, true);
+  } else if (data.kpis.length) { const k = el('div', 'kpis'); k.append(...data.kpis.map(kpiCard)); view.append(k); }
   if (data.todos) {
     view.append(el('h2', '', 'Do zrobienia'));
     const list = el('div', 'todos');
@@ -180,16 +239,33 @@ function renderInto(view, name, data, tone) {
     }
     view.append(list);
   }
-  if (data.how) { const how = el('div', 'how'); how.append(el('b', '', 'Skąd ta liczba: '), data.how); view.append(how); }
+  if (data.history) {
+    const pair = el('div', 'pair');
+    view.append(el('h2', '', 'Poprzednie lata'), el('p', '', data.history.lead), pair);
+    const boxes = data.history.charts.map(c => {
+      const panel = el('section', 'panel'), box = el('div', 'chart');
+      panel.append(el('h2', '', c.title), box); pair.append(panel);
+      return box;
+    });
+    boxes.forEach((box, i) => drawChart(box, data.history.charts[i], tone));  // dopiero gdy oba mają docelową szerokość
+    const panel = el('section', 'panel'), scroll = el('div', 'scroll');
+    scroll.append(tableOf(data.history.columns.map(c => c.label), data.history.rows,
+      data.history.columns.map(c => v => c.unit == null ? String(v) : fmt(v, c.unit)),
+      data.history.columns.map(c => c.unit != null)));
+    panel.append(scroll, el('small', 'muted', data.history.note));
+    view.append(panel);
+  }
   if (data.chart && data.chart.labels.length) {
     const panel = el('section', 'panel'), box = el('div', 'chart');
     panel.append(box); view.append(panel); drawChart(box, data.chart, tone);
   }
-  if (data.todo) {
-    const action = el('div', 'action'), text = el('div');
-    text.append(el('b', '', 'Co z tym zrobić'), document.createTextNode(data.todo));
-    action.append(icon('idea'), text); view.append(action);
+  const advice = el('div', 'advice');
+  for (const [cls, symbol, title, words] of [['action', 'idea', 'Co z tym zrobić', data.todo], ['how', 'info', 'Skąd ta liczba', data.how]]) {
+    if (!words) continue;
+    const box = el('div', cls), inner = el('div');
+    inner.append(el('b', '', title), words); box.append(icon(symbol), inner); advice.append(box);
   }
+  if (advice.childElementCount) view.append(advice);
   if (name === CATALOG.by_group.name) view.append(groupEditor());
   if (data.columns.length) view.append(data.rows.length ? tablePanel(name, data) : el('p', 'muted', 'Lista jest pusta.'));
 }
@@ -205,6 +281,9 @@ async function show() {
   $('#question').textContent = p.question;
   document.title = `Kafelki – ${p.name}`;
   document.querySelectorAll('#nav a').forEach(a => a.dataset.page === key ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  for (const [name, links] of Object.entries(sections)) links.previousElementSibling?.setAttribute('aria-expanded', String(name === p.section));
+  $('#nav a[aria-current=page]')?.scrollIntoView({block: 'nearest'});
+  document.querySelectorAll('.segments button').forEach(b => b.setAttribute('aria-pressed', b.dataset.value === $('#preset').value));
   $('#period').hidden = !p.period;
   $('#compare').hidden = !['sales_time', 'sellers'].includes(key);
   $('#add').hidden = key !== 'pulpit';
@@ -214,12 +293,12 @@ async function show() {
   if (key === 'pulpit') return showTiles();
   if (key === 'builder') return openBuilder();
   if (own) return openSaved(+own[1]);
-  $('#view').replaceChildren(el('p', 'muted', 'Liczę…'));
+  $('#view').replaceChildren(waiting());
   try {
     const data = key === 'start' ? await send('/api/overview', 'POST', {})
       : await send('/api/report', 'POST', {key, from: $('#from').value, to: $('#to').value, compare: $('#compare').value});
     if (mine !== seq) return;  // w międzyczasie wybrano coś innego
-    render(p.name, data, getComputedStyle(document.body).getPropertyValue('--tone').trim() || '#2563eb');
+    render(p.name, data, getComputedStyle(document.body).getPropertyValue('--tone').trim() || '#2b4dff');
   } catch (e) {
     if (mine === seq) $('#view').replaceChildren(el('p', 'error', e.message));
   }

@@ -9,6 +9,7 @@
 <body>
 <aside id="side">
   <a class="brand" href="#start"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Kafelki</a>
+  <input type="search" id="find" placeholder="Szukaj raportu (Ctrl+K)" aria-label="Szukaj raportu">
   <nav id="nav" aria-label="Raporty"></nav>
   <div class="side-foot">
     {% if local %}<a href="/ustawienia" data-icon="gear">Ustawienia</a>{% endif %}
@@ -20,6 +21,7 @@
     <button id="menu" class="icon-btn" aria-label="Menu" data-icon="menu"></button>
     <div class="heading"><h1 id="title"></h1><p id="question"></p></div>
     <div id="period">
+      <div class="segments" role="group" aria-label="Okres"></div>
       <select id="preset" aria-label="Okres">
         <option value="month">Ten miesiąc</option>
         <option value="prev">Poprzedni miesiąc</option>
@@ -28,14 +30,13 @@
         <option value="y1">Ostatnie 12 miesięcy</option>
         <option value="custom">Własny zakres</option>
       </select>
-      <input type="date" id="from" aria-label="Od">
-      <input type="date" id="to" aria-label="Do">
+      <span class="range"><input type="date" id="from" aria-label="Od">–<input type="date" id="to" aria-label="Do"></span>
       <select id="compare" aria-label="Porównaj z">
         <option value="prev">wobec poprzedniego okresu</option>
         <option value="year">wobec roku wcześniej</option>
       </select>
     </div>
-    <button id="add" class="main">+ Dodaj kafelek</button>
+    <button id="add" class="main">Dodaj kafelek</button>
   </header>
   <main id="view"></main>
   <main id="grid" hidden></main>

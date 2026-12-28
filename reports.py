@@ -137,12 +137,12 @@ def returns_sql(start, end):
                WHERE d.dok_Typ IN (6, 14) AND d.dok_Status <> 0 AND d.dok_DataWyst >= ? AND d.dok_DataWyst < ?""", [start, end]
 
 
-def unbilled_sql(start, end):
-    """Wydania WZ, do których nie ma faktury ani paragonu."""
+def unbilled_sql(start, end, typ=11):
+    """Wydania WZ (11) albo przyjęcia PZ (10), do których nie ma faktury ani paragonu."""
     return f"""SELECT d.dok_NrPelny, d.dok_DataWyst, d.dok_Wystawil, {_WHO}, d.dok_WartNetto
                FROM dok__Dokument d
-               WHERE d.dok_Typ = 11 AND d.dok_Status <> 0 AND d.dok_DataWyst >= ? AND d.dok_DataWyst < ?
-                 AND NOT EXISTS (SELECT 1 FROM dok_Pozycja p WHERE p.ob_DokMagId = d.dok_Id AND p.ob_DokHanId IS NOT NULL)""", [start, end]
+               WHERE d.dok_Typ = ? AND d.dok_Status <> 0 AND d.dok_DataWyst >= ? AND d.dok_DataWyst < ?
+                 AND NOT EXISTS (SELECT 1 FROM dok_Pozycja p WHERE p.ob_DokMagId = d.dok_Id AND p.ob_DokHanId IS NOT NULL)""", [typ, start, end]
 
 
 def suppliers_sql(start, end, types):
@@ -153,7 +153,7 @@ def suppliers_sql(start, end, types):
                      GROUP BY d.dok_Id) x JOIN dok__Dokument d ON d.dok_Id = x.id""", [*types, start, end]
 
 
-CARDS_SQL = """SELECT t.tw_Symbol, c.tc_CenaNetto1, t.tw_PodstKodKresk
+CARDS_SQL = """SELECT t.tw_Symbol, c.tc_CenaNetto1, t.tw_PodstKodKresk, t.tw_StanMin
                FROM tw__Towar t LEFT JOIN tw_Cena c ON c.tc_IdTowar = t.tw_Id
                WHERE t.tw_Rodzaj = 1"""
 
@@ -579,7 +579,7 @@ LOW_MARGIN = 10  # %
 def _active(data):
     """Towary na stanie lub sprzedawane, z ceną sprzedaży i kodem z kartoteki."""
     snapshot, cards = data
-    by_symbol = {symbol: (float(price or 0), str(code or "").strip()) for symbol, price, code in cards}
+    by_symbol = {symbol: (float(price or 0), str(code or "").strip()) for symbol, price, code, _ in cards}
     return [(r, *by_symbol.get(r["symbol"], (0.0, ""))) for r in _items(snapshot) if "KAUCJA" not in str(r["nazwa"]).upper()]
 
 
@@ -874,14 +874,378 @@ def cashflow(raw, today, horizon=30):
 # ---------- katalog ----------
 
 # klucz: (sekcja, nazwa, pytanie, ikona, potrzebne dane, czy zależy od wybranego okresu)
+# ---------- raporty znane z konkurencji i analizy opłacalności ----------
+
+def yearly_goods_sql(today, types):
+    return products_sql(today - dt.timedelta(days=365), today + dt.timedelta(days=1), types)
+
+
+def newcomers_sql(since, sales, buying):
+    """Towary kupione pierwszy raz od daty `since` i nigdy wcześniej niesprzedawane."""
+    qty = f"p.ob_IloscMag * {_SIGN}"
+    return f"""WITH z AS (
+                   SELECT p.ob_TowId AS tow, MIN(d.dok_DataWyst) AS od, SUM({qty}) AS ile FROM {_JOIN}
+                   WHERE d.dok_Typ IN ({_marks(buying)}) AND d.dok_Status <> 0 GROUP BY p.ob_TowId HAVING MIN(d.dok_DataWyst) >= ?),
+               s AS (
+                   SELECT p.ob_TowId AS tow, MIN(d.dok_DataWyst) AS od, SUM({qty}) AS ile, SUM(p.ob_WartNetto * {_SIGN}) AS netto,
+                          SUM(ISNULL(p.ob_WartMag, 0) * {_SIGN}) AS koszt FROM {_JOIN}
+                   WHERE d.dok_Typ IN ({_marks(sales)}) AND d.dok_Status <> 0 GROUP BY p.ob_TowId)
+               SELECT t.tw_Symbol, t.tw_Nazwa, z.od, z.ile, ISNULL(s.ile, 0), ISNULL(s.netto, 0), ISNULL(s.koszt, 0)
+               FROM z JOIN tw__Towar t ON t.tw_Id = z.tow LEFT JOIN s ON s.tow = z.tow
+               WHERE t.tw_Rodzaj = 1 AND z.ile > 0 AND (s.od IS NULL OR s.od >= z.od)""", [*buying, since, *sales]
+
+
+def seasons_sql(today, types):
+    """Sprzedaż grup w 24 pełnych miesiącach."""
+    end = today.replace(day=1)
+    return f"""SELECT ISNULL(g.grt_Nazwa, '(bez grupy)'), YEAR(d.dok_DataWyst), MONTH(d.dok_DataWyst), SUM(p.ob_WartNetto * {_SIGN})
+               FROM {_JOIN} LEFT JOIN tw__Towar t ON t.tw_Id = p.ob_TowId LEFT JOIN sl_GrupaTw g ON g.grt_Id = t.tw_IdGrupa
+               WHERE d.dok_Typ IN ({_marks(types)}) AND d.dok_Status <> 0 AND d.dok_DataWyst >= ? AND d.dok_DataWyst < ?
+               GROUP BY g.grt_Nazwa, YEAR(d.dok_DataWyst), MONTH(d.dok_DataWyst)""", [*types, end.replace(year=end.year - 2), end]
+
+
+def hours_sql(start, end, types):
+    """Paragony z godziną wydruku na drukarce fiskalnej (dokumenty bez godziny wracają jako NULL)."""
+    docs, params = docs_sql(start, end, types)
+    return f"""WITH dok AS ({docs})
+               SELECT DATEPART(hour, d.dok_FiskalizacjaData), COUNT(*), SUM(k.netto), COUNT(DISTINCT CAST(k.data AS date))
+               FROM dok k JOIN dok__Dokument d ON d.dok_Id = k.id GROUP BY DATEPART(hour, d.dok_FiskalizacjaData)""", params
+
+
+def documents_sql(start, end, types):
+    docs, params = docs_sql(start, end, types)
+    return f"""WITH dok AS ({docs})
+               SELECT d.dok_Typ, COUNT(*), SUM(k.netto), SUM(k.koszt), SUM(d.dok_WartBrutto),
+                      SUM(ISNULL(d.dok_KwGotowka, 0)), SUM(ISNULL(d.dok_KwKarta, 0))
+               FROM dok k JOIN dok__Dokument d ON d.dok_Id = k.id GROUP BY d.dok_Typ""", params
+
+
+def punctuality_sql(since):
+    """Należności z odroczonym terminem: zapłacone (z datą ostatniej wpłaty) i otwarte."""
+    return """SELECT (SELECT TOP 1 adr_Nazwa FROM adr__Ewid WHERE adr_IdObiektu = f.nzf_IdObiektu AND adr_TypAdresu = 1),
+                     f.nzf_TerminPlatnosci, CASE WHEN f.nzf_Wartosc = 0 THEN f.nzf_DataOstatniejSplaty END, f.nzf_Wartosc
+              FROM nz__Finanse f
+              WHERE f.nzf_Typ = 39 AND f.nzf_TerminPlatnosci > f.nzf_Data AND f.nzf_Data >= ?""", [since]
+
+
+def places_sql(today, types):
+    docs, params = docs_sql(today - dt.timedelta(days=365), today + dt.timedelta(days=1), types)
+    return f"""WITH dok AS ({docs})
+               SELECT ISNULL(NULLIF(LTRIM(RTRIM(a.adr_Miejscowosc)), ''), '(brak miejscowości)'), COUNT(DISTINCT k.klient), COUNT(*),
+                      SUM(k.netto), SUM(k.netto - k.koszt)
+               FROM dok k JOIN adr__Ewid a ON a.adr_IdObiektu = k.klient AND a.adr_TypAdresu = 1
+               GROUP BY ISNULL(NULLIF(LTRIM(RTRIM(a.adr_Miejscowosc)), ''), '(brak miejscowości)')""", params
+
+
+def losses_sql(since):
+    """Rozchody (RW, 13) i przychody wewnętrzne (PW, 12): towar, który zniknął albo znalazł się bez zakupu i sprzedaży."""
+    return """SELECT t.tw_Symbol + ' · ' + t.tw_Nazwa, d.dok_Typ, SUM(p.ob_IloscMag), SUM(ISNULL(p.ob_WartMag, 0)), MAX(d.dok_DataWyst)
+              FROM dok__Dokument d JOIN dok_Pozycja p ON p.ob_DokMagId = d.dok_Id JOIN tw__Towar t ON t.tw_Id = p.ob_TowId
+              WHERE d.dok_Typ IN (12, 13) AND d.dok_Status <> 0 AND d.dok_DataWyst >= ?
+              GROUP BY t.tw_Symbol, t.tw_Nazwa, d.dok_Typ""", [since]
+
+
+def cash_sql(today):
+    """Dokumenty kasowe KP (17) i KW (18) z 12 miesięcy."""
+    year, month = divmod(today.year * 12 + today.month - 12, 12)
+    return """SELECT YEAR(nzf_Data), MONTH(nzf_Data), nzf_Typ, COUNT(*), SUM(nzf_Wartosc) FROM nz__Finanse
+              WHERE nzf_Typ IN (17, 18) AND nzf_Data >= ? AND nzf_Data < ?
+              GROUP BY YEAR(nzf_Data), MONTH(nzf_Data), nzf_Typ""", [dt.datetime(year, month + 1, 1), today + dt.timedelta(days=1)]
+
+
+def _goods(raw):
+    return [r for r in _products(raw) if r["symbol"] != "—" and "KAUCJA" not in r["name"].upper()]
+
+
+PRICE_CLASSES = {
+    "Dobra cena, dobry ruch": "dobrze schodzi z marżą powyżej średniej sklepu",
+    "Warto pokazać": "wysoka marża, ale mało kto kupuje",
+    "Za tania": "dobrze schodzi, a zostaje na niej mało",
+    "Słaby towar": "mało sztuk i niska marża",
+}
+
+
+def price_map(data):
+    """data jak w assortment: liczy się sprzedaż z 90 dni."""
+    goods = [r for r in _goods(data[0]) if r["net"] > 0 and r["qty"] > 0]
+    net = sum(r["net"] for r in goods)
+    average = sum(r["profit"] for r in goods) * 100 / net if net else 0
+    names, rows = list(PRICE_CLASSES), []
+    for r in goods:
+        margin_ = r["profit"] * 100 / r["net"]
+        good, sells = margin_ >= average, r["qty"] >= GOOD_SELLER
+        kind = names[0 if good and sells else 1 if good else 2 if sells else 3]
+        rows.append([kind, r["title"], r["group"], r["qty"], round(r["net"] / r["qty"], 2), round(margin_, 1),
+                     round(r["net"], 2), round(r["profit"], 2)])
+    rows.sort(key=lambda x: (names.index(x[0]), -x[6]))
+    count = {n: sum(1 for x in rows if x[0] == n) for n in names}
+    share = {n: sum(x[7] for x in rows if x[0] == n) for n in names}
+    return page(
+        f"Dobrą cenę i dobry ruch ma {plural(count[names[0]], 'towar', 'towary', 'towarów')}. "
+        f"Za tanio sprzedajesz {plural(count[names[2]], 'towar', 'towary', 'towarów')}, które dobrze schodzą.",
+        [kpi(n, count[n], "", PRICE_CLASSES[n]) for n in names],
+        cols(("Ocena", None), ("Towar", None), ("Grupa", None), ("Sprzedane 90 dni", "szt."), ("Średnia cena netto", "zł"),
+             ("Marża", "%"), ("Sprzedaż", "zł"), ("Zysk", "zł")), rows,
+        "„Za tania”: podnieś cenę o kilka procent, zacznij od największej sprzedaży. „Warto pokazać”: daj lepsze miejsce na półce. "
+        "„Słaby towar”: nie zamawiaj ponownie.",
+        chart("hbar", names, "zł", ("Zysk z 90 dni", [share[n] for n in names])),
+        how=f"Średnia marża sklepu z ostatnich 90 dni to {pl(average, '%')} i z nią porównujemy każdy towar. "
+            f"„Dobrze schodzi” to co najmniej {GOOD_SELLER} sztuk w tym czasie.")
+
+
+def stock_return(data):
+    """data: (sprzedaż z 12 miesięcy, stan magazynu). Zysk roczny na złotówkę leżącą w towarze."""
+    sold = {r["symbol"]: r for r in _goods(data[0])}
+    rows, profit_all, value_all = [], 0.0, 0.0
+    for item in _items(data[1]):
+        value = float(item["stan"]) * float(item["cena"] or 0)
+        if value < 20 or "KAUCJA" in str(item["nazwa"]).upper():  # jedna tania sztuka na półce daje przypadkowo ogromny wynik
+            continue
+        r = sold.get(item["symbol"])
+        profit = r["profit"] if r else 0.0
+        profit_all, value_all = profit_all + profit, value_all + value
+        rows.append([f"{item['symbol']} · {item['nazwa']}", item["grupa"], round(value, 2), round(profit, 2),
+                     round(profit * 100 / r["net"], 1) if r and r["net"] > 0 else None, round(profit / value, 2)])
+    rows.sort(key=lambda x: -x[5])
+    idle = [x for x in rows if x[5] < 0.2]
+    groups = {}
+    for x in rows:
+        g = groups.setdefault(x[1], [0.0, 0.0])
+        g[0], g[1] = g[0] + x[3], g[1] + x[2]
+    top = sorted(groups.items(), key=lambda g: -g[1][0] / g[1][1])[:10]
+    return page(
+        f"Każda złotówka w towarze zarobiła w rok {pl(profit_all * 100 / value_all if value_all else 0, 'gr')}. "
+        f"Najsłabiej pracuje {plural(len(idle), 'towar', 'towary', 'towarów')} za {pl(sum(x[2] for x in idle))}.",
+        [kpi("Zysk z 12 miesięcy", profit_all, "zł", "Z towarów, które są teraz na stanie"),
+         kpi("Pieniądze w towarze", value_all, "zł", "Stan razy ostatnia cena zakupu"),
+         kpi("Leżą prawie bez zysku", sum(x[2] for x in idle), "zł", "Towary, które oddały mniej niż 20 gr z każdej złotówki")],
+        cols(("Towar", None), ("Grupa", None), ("Wartość zapasu", "zł"), ("Zysk 12 mies.", "zł"), ("Marża", "%"), ("Zysk z 1 zł", "zł")), rows,
+        "Góra listy: tu dokładaj pieniądze i pilnuj, żeby nie zabrakło. Dół listy: nie zamawiaj, dopóki zapas nie zejdzie.",
+        chart("hbar", [n for n, _ in top], "zł", ("Zysk z 1 zł w towarze", [a / b for _, (a, b) in top])),
+        how="Zysk z ostatnich 12 miesięcy dzielimy przez dzisiejszą wartość zapasu. Pomijamy towary, których na półce jest mniej niż za 20 zł.")
+
+
+def newcomers(raw, today):
+    rows = []
+    for symbol, name, since, bought, sold, net, cost in raw:
+        bought, sold, net, cost = (float(v or 0) for v in (bought, sold, net, cost))
+        age, part = (today - since).days, sold * 100 / bought
+        state = "Przyjął się" if part >= 50 else "Za wcześnie" if age < 30 else "Idzie powoli" if sold > 0 else "Stoi"
+        rows.append([state, f"{symbol} · {name}", since.strftime("%Y-%m-%d"), bought, sold, round(part, 1), round(net - cost, 2)])
+    order = ["Przyjął się", "Stoi", "Idzie powoli", "Za wcześnie"]
+    rows.sort(key=lambda x: (order.index(x[0]), -x[6]))
+    count = {s: sum(1 for x in rows if x[0] == s) for s in order}
+    return page(
+        f"W 120 dni doszło {plural(len(rows), 'nowy towar', 'nowe towary', 'nowych towarów')}. "
+        f"Przyjęło się: {count['Przyjął się']}, nie sprzedała się ani sztuka: {count['Stoi']}.",
+        [kpi(s, count[s], "", h) for s, h in zip(order, ("Sprzedana co najmniej połowa zakupu", "Ponad 30 dni bez sprzedaży",
+                                                       "Sprzedaje się, ale mniej niż połowa", "Krócej niż 30 dni w sklepie"))],
+        cols(("Ocena", None), ("Towar", None), ("Pierwszy zakup", None), ("Kupione", "szt."), ("Sprzedane", "szt."),
+             ("Sprzedane z zakupu", "%"), ("Zysk", "zł")), rows,
+        "Co się przyjęło, domów. Co stoi ponad miesiąc, przestaw w lepsze miejsce albo oddaj dostawcy.",
+        how="Nowy towar to taki, który pierwszy raz pojawił się na dokumencie zakupu w ostatnich 120 dniach.")
+
+
+def seasons(raw, today):
+    end = today.year * 12 + today.month - 1
+    slots, groups = list(range(end - 12, end)), {}
+    now, before = [0.0] * 12, [0.0] * 12
+    for name, year, month, net in raw:
+        at, net = int(year) * 12 + int(month) - 1 - (end - 12), float(net or 0)
+        if at >= 0:
+            now[at] += net
+            groups.setdefault(name, [0.0] * 12)[at] += net
+        else:
+            before[at + 12] += net
+    label = lambda s: f"{MONTHS[s % 12][:3]} {s // 12 % 100:02d}"
+    if not any(now):
+        return page("Nie ma jeszcze pełnego miesiąca sprzedaży.", [], [], [], "Wróć tu po miesiącu.")
+    best, worst = max(range(12), key=lambda i: now[i]), min(range(12), key=lambda i: now[i])
+    rows = [[n, MONTHS[slots[max(range(12), key=lambda i: v[i])] % 12], round(sum(v), 2), *(round(x, 2) for x in v)]
+            for n, v in sorted(groups.items(), key=lambda x: -sum(x[1]))]
+    return page(
+        f"Najmocniejszy był {MONTHS[slots[best] % 12]} ({pl(now[best])}), najsłabszy {MONTHS[slots[worst] % 12]} ({pl(now[worst])}).",
+        [kpi("Najlepszy miesiąc", now[best], "zł", label(slots[best])), kpi("Najsłabszy miesiąc", now[worst], "zł", label(slots[worst])),
+         kpi("Średnio miesięcznie", sum(now) / 12, "zł", "Z 12 pełnych miesięcy", sum(before) / 12 if any(before) else None)],
+        cols(("Grupa", None), ("Najlepszy miesiąc", None), ("Razem", "zł"), *((label(s), "zł") for s in slots)), rows,
+        "Sprawdź najlepszy miesiąc grupy i zamów towar z wyprzedzeniem. Po sezonie wyprzedaj resztki od razu.",
+        chart("line", [label(s) for s in slots], "zł", ("Ostatnie 12 miesięcy", now), ("Rok wcześniej", before)),
+        how="Sprzedaż netto z 12 pełnych miesięcy. Bieżącego miesiąca nie ma, bo jeszcze trwa.")
+
+
+def hours(raw):
+    timed = sorted((int(h), n, float(net or 0)) for h, n, net, _ in raw if h is not None)
+    missing = sum(n for h, n, _, _ in raw if h is None)
+    if not timed:
+        return page("W tym okresie nie ma paragonów z godziną.", [], [], [], "Godzinę ma tylko paragon wydrukowany na drukarce fiskalnej.")
+    days = max(d for h, _, _, d in raw if h is not None)
+    best, quiet = max(timed, key=lambda x: x[1]), min(timed, key=lambda x: x[1])
+    span = lambda h: f"{h}:00–{h + 1}:00"
+    return page(
+        f"Największy ruch jest w godzinach {span(best[0])}: {plural(best[1], 'paragon', 'paragony', 'paragonów')}.",
+        [kpi("Najwięcej paragonów", best[1], "", span(best[0])), kpi("Najmniej paragonów", quiet[1], "", span(quiet[0]))],
+        cols(("Godzina", None), ("Paragonów", ""), ("Sprzedaż netto", "zł"), ("Średni paragon", "zł")),
+        [[f"{h:02d}:00", n, round(net, 2), round(net / n, 2)] for h, n, net in timed],
+        "W najlepszych godzinach pilnuj obsady kasy. Dostawy i wykładanie towaru planuj na spokojne.",
+        chart("bar", [f"{h}:00" for h, _, _ in timed], "", ("Paragonów", [n for _, n, _ in timed])),
+        f"Bez godziny są {plural(missing, 'dokument', 'dokumenty', 'dokumentów')} (faktury, WZ i paragony bez wydruku). Nie ma ich w tym raporcie."
+        if missing else "", how=f"Godzina pochodzi z drukarki fiskalnej. Dni z paragonami: {days}.")
+
+
+DOC_NAMES = {2: "Faktury", 6: "Korekty faktur", 11: "Wydania WZ", 14: "Zwroty", 21: "Paragony"}
+
+
+def documents(raw):
+    rows = []
+    for typ, n, net, cost, gross, cash, card in raw:
+        net, cost, gross, cash, card = (float(v or 0) for v in (net, cost, gross, cash, card))
+        # WZ nie ma zapłaty na dokumencie
+        later = None if typ == 11 else round(gross - cash - card, 2)
+        rows.append([DOC_NAMES.get(typ, f"Typ {typ}"), n, round(net, 2), round(net - cost, 2), round(cash, 2), round(card, 2), later])
+    rows.sort(key=lambda x: -x[2])
+    if not rows:
+        return page("W tym okresie nie ma sprzedaży.", [], [], [], "Wybierz dłuższy okres.")
+    total = sum(x[2] for x in rows)
+    return page(
+        f"Najwięcej sprzedaży idzie przez: {rows[0][0].lower()} ({pl(rows[0][2] * 100 / total if total else 0, '%')}).",
+        [kpi("Gotówka", sum(x[4] for x in rows), "zł", "Zapłacone od razu, brutto"),
+         kpi("Karta", sum(x[5] for x in rows), "zł", "Tylko gdy karta jest wpisana w Subiekcie"),
+         kpi("Do zapłaty później", sum(x[6] or 0 for x in rows), "zł", "Przelewy i odroczone terminy, brutto")],
+        cols(("Dokument", None), ("Liczba", ""), ("Sprzedaż netto", "zł"), ("Zysk", "zł"), ("Gotówka", "zł"), ("Karta", "zł"),
+             ("Do zapłaty później", "zł")), rows,
+        "Jeśli karta pokazuje zero, a klienci płacą kartą, kasa zapisuje wszystko jako gotówkę. Warto to poprawić w Subiekcie.",
+        chart("hbar", [x[0] for x in rows], "zł", ("Sprzedaż netto", [x[2] for x in rows])),
+        how="Sprzedaż i zysk są netto. Gotówka, karta i kwota do zapłaty później są brutto, tak jak na dokumencie.")
+
+
+def punctuality(raw, today):
+    people = {}
+    for who, due, paid, left in raw:
+        p = people.setdefault(who or "(nieznany)", {"ok": 0, "late": 0, "days": 0, "open": 0.0})
+        if paid:
+            delay = (paid - due).days
+            p["late" if delay > 0 else "ok"] += 1
+            p["days"] += max(delay, 0)
+        elif due < today:
+            p["late"] += 1
+            p["days"] += (today - due).days
+            p["open"] += float(left or 0)
+    rows = [[n, p["ok"], p["late"], round(p["days"] / (p["ok"] + p["late"]), 1), round(p["open"], 2)]
+            for n, p in people.items() if p["ok"] + p["late"]]
+    rows.sort(key=lambda x: (-x[4], -x[3]))
+    ok, late = sum(x[1] for x in rows), sum(x[2] for x in rows)
+    return page(
+        f"Na czas zapłacono {plural(ok, 'fakturę', 'faktury', 'faktur')}, po terminie lub wcale: {late}.",
+        [kpi("Zapłacone na czas", ok, "", "Ostatnia wpłata nie później niż termin"),
+         kpi("Po terminie", late, "", "Zapłacone z opóźnieniem albo wciąż otwarte"),
+         kpi("Wciąż niezapłacone", sum(x[4] for x in rows), "zł", "Po terminie, z ostatnich 24 miesięcy")],
+        cols(("Klient", None), ("Na czas", ""), ("Po terminie", ""), ("Średnie opóźnienie", "dni"), ("Niezapłacone", "zł")), rows,
+        "Klientom z góry listy skróć termin albo sprzedawaj za gotówkę.",
+        how="Faktury z odroczonym terminem z ostatnich 24 miesięcy. Wpłata, której nie rozliczono z fakturą w Subiekcie, "
+            "wygląda tu jak brak zapłaty.")
+
+
+def places(raw):
+    rows = [[n, people, docs, round(float(net or 0), 2), round(float(profit or 0), 2)] for n, people, docs, net, profit in raw]
+    rows.sort(key=lambda x: -x[3])
+    if not rows:
+        return page("Nie ma sprzedaży z danymi klienta.", [], [], [], "Wpisuj miejscowość w kartotece kontrahenta.")
+    return page(
+        f"Najwięcej kupują klienci z: {rows[0][0]} ({pl(rows[0][3])} w 12 miesięcy).",
+        [kpi("Miejscowości", len(rows), "", "Z ostatnich 12 miesięcy"), kpi("Sprzedaż z adresem", sum(x[3] for x in rows), "zł", "Netto")],
+        cols(("Miejscowość", None), ("Klientów", ""), ("Dokumentów", ""), ("Sprzedaż", "zł"), ("Zysk", "zł")), rows,
+        "Tu, gdzie masz już kilku klientów, najłatwiej znaleźć następnych. Zaplanuj tam reklamę albo trasę dostaw.",
+        chart("hbar", [x[0] for x in rows[:10]], "zł", ("Sprzedaż", [x[3] for x in rows[:10]])), CUSTOMER_NOTE)
+
+
+MIN_DAYS = 14  # na tyle dni sprzedaży ma starczyć stan minimalny
+
+
+def min_stock(data):
+    minimum = {c[0]: float(c[3] or 0) for c in data[1]}
+    rows = []
+    for r, _, _ in _active(data):
+        sold = float(r["sprzedane"])
+        if sold < stock.MIN_SOLD:
+            continue
+        need, have = math.ceil(sold / 90 * MIN_DAYS), float(r["stan"])
+        rows.append(["Poniżej minimum" if have < need else "Wystarczy", f"{r['symbol']} · {r['nazwa']}", r["dostawca"] or "—", sold, have,
+                     minimum.get(r["symbol"], 0.0), need])
+    rows.sort(key=lambda x: (x[0] != "Poniżej minimum", -x[3]))
+    low, unset = sum(1 for x in rows if x[0] == "Poniżej minimum"), sum(1 for x in rows if not x[5])
+    return page(
+        f"Poniżej bezpiecznego stanu jest {plural(low, 'towar', 'towary', 'towarów')} z {len(rows)}, które się sprzedają.",
+        [kpi("Poniżej minimum", low, "", f"Nie wystarczy na {MIN_DAYS} dni sprzedaży"),
+         kpi("Bez minimum w Subiekcie", unset, "", "Subiekt nie ostrzeże, gdy zabraknie")],
+        cols(("Stan", None), ("Towar", None), ("Dostawca", None), ("Sprzedane 90 dni", "szt."), ("Na stanie", "szt."),
+             ("Minimum w Subiekcie", "szt."), ("Proponowane minimum", "szt.")), rows,
+        "Przepisz proponowane minimum do kartoteki towaru. Kafelki tylko czytają bazę, więc same tego nie zmienią.",
+        how=f"Proponowane minimum to średnia dzienna sprzedaż z 90 dni razy {MIN_DAYS} dni, zaokrąglona w górę. "
+            f"Liczymy towary sprzedane co najmniej {stock.MIN_SOLD} razy.")
+
+
+def losses(raw):
+    goods = {}
+    for name, typ, qty, value, last in raw:
+        g = goods.setdefault(name, [0.0, 0.0, 0.0, 0.0, last])
+        i = 0 if typ == 13 else 2
+        g[i], g[i + 1], g[4] = g[i] + float(qty or 0), g[i + 1] + float(value or 0), max(g[4], last)
+    rows = [[n, a, round(b, 2), c, round(d, 2), round(d - b, 2), last.strftime("%Y-%m-%d")] for n, (a, b, c, d, last) in goods.items()]
+    rows.sort(key=lambda x: x[5])
+    out, back = sum(x[2] for x in rows), sum(x[4] for x in rows)
+    return page(
+        f"W 12 miesięcy zdjęto ze stanu towar za {pl(out)}, a dopisano za {pl(back)}.",
+        [kpi("Zdjęte ze stanu", out, "zł", "Rozchody wewnętrzne RW: braki, zniszczenia, zużycie"),
+         kpi("Dopisane do stanu", back, "zł", "Przychody wewnętrzne PW: nadwyżki, towar bez faktury")],
+        cols(("Towar", None), ("Zdjęte", "szt."), ("Zdjęte", "zł"), ("Dopisane", "szt."), ("Dopisane", "zł"), ("Różnica", "zł"),
+             ("Ostatnio", None)), rows,
+        "Towary z góry listy policz ręcznie. Powtarzające się braki to kradzież, zepsucie albo pomyłki na kasie.",
+        how="Dokumenty RW i PW z Subiekta z ostatnich 12 miesięcy, razem z inwentaryzacją. Wartość według cen magazynowych.")
+
+
+def cash_desk(raw, today):
+    months = {}
+    for year, month, typ, n, value in raw:
+        months.setdefault((int(year), int(month)), {})[typ] = (n, float(value or 0))
+    get = lambda m, typ: m.get(typ, (0, 0.0))
+    rows = [[f"{y}-{mo:02d}", get(m, 17)[0], round(get(m, 17)[1], 2), get(m, 18)[0], round(get(m, 18)[1], 2),
+             round(get(m, 17)[1] - get(m, 18)[1], 2)] for (y, mo), m in sorted(months.items())]
+    paid_in, out = sum(x[2] for x in rows), sum(x[4] for x in rows)
+    return page(
+        f"Przez 12 miesięcy do kasy wpłynęło {pl(paid_in)}, a wyszło {pl(out)}.",
+        [kpi("Wpłaty do kasy", paid_in, "zł", "Dokumenty KP, razem z paragonami"),
+         kpi("Wypłaty z kasy", out, "zł", "Dokumenty KW, także gotówka oddana do banku"),
+         kpi("Różnica", paid_in - out, "zł", "To nie jest zysk ani stan kasy")],
+        cols(("Miesiąc", None), ("Wpłat", ""), ("Wpłaty", "zł"), ("Wypłat", ""), ("Wypłaty", "zł"), ("Różnica", "zł")), rows[::-1],
+        "Porównaj różnicę z gotówką w szufladzie. Jeśli nie pasuje, brakuje dokumentów KW.",
+        chart("bar", [x[0] for x in rows], "zł", ("Wpłaty", [x[2] for x in rows]), ("Wypłaty", [x[4] for x in rows])),
+        how=f"Dokumenty kasowe z Subiekta do {today:%d.%m.%Y}. Wpłat na konto bankowe tu nie ma.")
+
+
+def goods_in(raw):
+    r = unbilled(raw)
+    total, n = r["kpis"][1]["value"], len(r["rows"])
+    r["lead"] = f"Przyjęć PZ bez faktury od dostawcy: {n}, na {pl(total)}."
+    r["kpis"] = [kpi("Przyjęć bez faktury", n, "", "Towar jest, faktury nie wpisano"), kpi("Wartość netto", total, "zł", "Tyle towaru dotyczą")]
+    r["columns"][3]["label"] = "Dostawca"
+    r["todo"] = "Upomnij się o brakujące faktury. Bez nich nie odliczysz VAT, a koszt nie trafi do księgowości."
+    return r
+
+
 CATALOG = {
     "assortment": ("Asortyment", "Co rozwijać, co wycofać", "W co włożyć pieniądze, a z czego zrezygnować?", "idea", "assortment", False),
     "bestsellers": ("Asortyment", "Bestsellery po miesiącach", "Co sprzedaje się najlepiej, miesiąc po miesiącu?", "star", "months", False),
+    "price_map": ("Asortyment", "Dobre i złe ceny", "Co ma dobrą cenę, a co sprzedajemy za tanio?", "tag", "assortment", False),
+    "stock_return": ("Asortyment", "Zysk z włożonych pieniędzy", "Który towar najlepiej zarabia na siebie?", "wallet", "yearly", False),
+    "newcomers": ("Asortyment", "Nowe towary", "Czy nowości się przyjęły?", "grid", "newcomers", False),
+    "seasons": ("Asortyment", "Sezonowość", "W którym miesiącu co się sprzedaje?", "calendar", "seasons", False),
     "sales_time": ("Sprzedaż", "Sprzedaż w czasie", "Czy sprzedajemy więcej niż wcześniej?", "trend", "docs", True),
     "margin": ("Sprzedaż", "Marża i straty", "Na czym zarabiamy, a na czym tracimy?", "percent", "products", True),
     "by_group": ("Sprzedaż", "Grupy towarów", "Która grupa robi wynik?", "layers", "products", True),
     "sellers": ("Sprzedaż", "Sprzedawcy", "Kto ile sprzedaje?", "user", "docs", True),
     "weekdays": ("Sprzedaż", "Dni tygodnia", "Kiedy jest ruch?", "calendar", "docs", True),
+    "hours": ("Sprzedaż", "Godziny ruchu", "O której jest największy ruch?", "clock", "hours", True),
+    "documents": ("Sprzedaż", "Dokumenty i płatności", "Paragony czy faktury, gotówka czy przelew?", "pie", "documents", True),
     "basket": ("Sprzedaż", "Kupowane razem", "Co klienci biorą w parze?", "basket", "pairs", True),
     "prices": ("Towary", "Ceny do poprawy", "Gdzie cena sprzedaży jest za niska?", "percent", "cards", False),
     "audit": ("Towary", "Porządek w kartotece", "Czego brakuje w opisach towarów?", "alert", "cards", False),
@@ -889,6 +1253,12 @@ CATALOG = {
     "discounts": ("Sprzedaż", "Rabaty", "Ile oddajemy w rabatach?", "tag", "discounts", True),
     "returns": ("Sprzedaż", "Zwroty i korekty", "Co wraca i kto koryguje?", "cycle", "returns", True),
     "unbilled": ("Finanse", "WZ bez faktury", "Co wyszło bez dokumentu sprzedaży?", "out", "unbilled", True),
+    "goods_in": ("Finanse", "Przyjęcia bez faktury", "Do których dostaw brakuje faktury?", "in", "goods_in", True),
+    "cash_desk": ("Finanse", "Kasa: wpłaty i wypłaty", "Ile gotówki przeszło przez kasę?", "wallet", "cash", False),
+    "punctuality": ("Klienci", "Kto płaci na czas", "Komu można dać termin?", "clock", "punctuality", False),
+    "places": ("Klienci", "Skąd są klienci", "Z których miejscowości kupują?", "home", "places", False),
+    "min_stock": ("Towary", "Stany minimalne", "Ile sztuk warto zawsze mieć?", "layers", "cards", False),
+    "losses": ("Towary", "Braki i nadwyżki", "Co znika z magazynu?", "alert", "losses", False),
     "reorder": ("Towary", "Co zamówić", "Czego zaraz zabraknie?", "truck", "snapshot", False),
     "dead": ("Towary", "Martwy zapas", "Gdzie leżą zamrożone pieniądze?", "snow", "snapshot", False),
     "abc": ("Towary", "Analiza ABC", "Które towary są najważniejsze?", "star", "products", True),
@@ -911,7 +1281,8 @@ def build(key, data, today, p):
     """data: wynik zapytania odpowiadającego CATALOG[key][4]."""
     if key in ("sales_time", "weekdays", "sellers"):
         return globals()[key](data, p)
-    if key in ("abc", "margin", "by_group", "basket", "price_changes", "discounts", "returns", "unbilled", "prices", "audit"):
+    if key in ("abc", "margin", "by_group", "basket", "price_changes", "discounts", "returns", "unbilled", "prices", "audit",
+               "price_map", "stock_return", "hours", "documents", "places", "min_stock", "losses", "goods_in"):
         return globals()[key](data)
     if key == "suppliers":
         return suppliers(data, p)
@@ -952,6 +1323,28 @@ def history(years, today):
     }
 
 
+def running(docs, start, today):
+    """Sprzedaż narastająco, dzień po dniu: ten miesiąc do dziś i cały poprzedni."""
+    last = (start - dt.timedelta(days=1)).replace(day=1)
+    sums = {start: [0.0] * 31, last: [0.0] * 31}
+    for r in docs:
+        month = r[1].replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        if month in sums:
+            sums[month][r[1].day - 1] += float(r[4] or 0)
+    pile = lambda values: [round(sum(values[:i + 1]), 2) for i in range(len(values))]
+    length = (start - last).days
+    return chart_none(chart("line", [str(i + 1) for i in range(31)], "zł",
+                            (MONTHS[start.month - 1].capitalize(), pile(sums[start])), (MONTHS[last.month - 1].capitalize(), pile(sums[last]))),
+                      today.day, length)
+
+
+def chart_none(c, *lengths):
+    """Ucina serie po podanej liczbie punktów (dalsze dni jeszcze nie nadeszły albo ich nie było)."""
+    for s, n in zip(c["series"], lengths):
+        s["values"] = [v if i < n else None for i, v in enumerate(s["values"])]
+    return c
+
+
 def overview(docs, snapshot, settlements, years, mix, today):
     """Pulpit właściciela: ten miesiąc do dziś wobec tych samych dni poprzedniego, plus sprawy do zrobienia."""
     start = today.replace(day=1)
@@ -986,10 +1379,13 @@ def overview(docs, snapshot, settlements, years, mix, today):
     counts = {k["label"]: int(k["value"]) for k in assortment(mix, today)["kpis"]}
     add("assortment", plural(counts.get("Inwestuj", 0), "towar", "towary", "towarów"), "warto rozwijać: sprzedają się lepiej niż rok temu.",
         f"Do wycofania: {counts.get('Wycofaj', 0)}. Spada sprzedaż: {counts.get('Spada', 0)}.")
+    margins = [_totals(part)["margin"] for part in _split(docs, 1, p)]
+    result["kpis"].append(kpi("Marża", margins[0], "%", f"Tyle zysku z każdych 100 zł. Te same dni miesiąc wcześniej: {pl(margins[1], '%')}"))
     span = f"1–{today:%d.%m}"
     for k in result["kpis"]:  # żeby było widać, że to liczby z tego miesiąca
         k["label"] += f" ({span})"
     result["todos"] = todos
     result["history"] = history(years, today)
+    result["hero"] = running(docs, start, today)
     result["chart"] = None  # dzienny wykres jest w raporcie „Sprzedaż w czasie”, tu ważniejsze są lata
     return result

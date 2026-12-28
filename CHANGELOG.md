@@ -1,5 +1,19 @@
 # Historia zmian
 
+## 1.1.0 – 28.12.2026
+Nowy wygląd (właściciel: „jak sprzed 15 lat”): jasny panel treści na szarym tle, pastelowe kafle bez ramek,
+duży kafel sprzedaży z wykresem narastającym na przeglądzie, menu zwijane w sekcje z wyszukiwarką (Ctrl+K),
+okres wybierany przyciskami, kolorowe oceny w tabelach, nowe wykresy, ekran logowania i ustawień.
+
+12 nowych raportów:
+- Asortyment: dobre i złe ceny, zysk z włożonych pieniędzy, nowe towary, sezonowość;
+- Sprzedaż: godziny ruchu, dokumenty i płatności;
+- Towary: stany minimalne, braki i nadwyżki (RW/PW);
+- Klienci: kto płaci na czas, skąd są klienci;
+- Finanse: przyjęcia bez faktury, kasa (KP/KW).
+
+Test bazy można puszczać w częściach równolegle.
+
 ## 1.0.0 – 28.12.2026
 Etapy 1–4: pulpit z kafelkami (przeciąganie, rozmiar, CSV), sprzedaż, zakupy, magazyn, rozrachunki,
 logowanie, ustawienia, paczka do instalacji.

@@ -1,4 +1,4 @@
-"""python test_app.py  (bez bazy)   |   python test_app.py --baza  (każda miara x podział na żywej bazie)"""
+"""python test_app.py  (bez bazy)   |   python test_app.py --baza [kafelki|raporty|kreator]  (na żywej bazie; części można puścić równolegle)"""
 import datetime as dt
 import os
 import sys
@@ -175,6 +175,27 @@ def check_ready_reports():
         "A": "Inwestuj", "B": "Ma potencjał", "C": "Spada", "Z": "Wycofaj"}
     best = reports.bestsellers([("A", "a", 2026, 11, 2, 100), ("B", "b", 2026, 12, 1, 500)], today)
     assert "Listopad" in best["lead"] and best["rows"][0][-1] == 500 and len(best["rows"][0]) == 10
+    kinds = [("A", "a", "g", 20, 100, 40, 0), ("B", "b", "g", 2, 100, 40, 0), ("C", "c", "g", 20, 100, 95, 0), ("D", "d", "g", 1, 100, 95, 0)]
+    assert [x[0] for x in reports.price_map((kinds, [], []))["rows"]] == list(reports.PRICE_CLASSES)
+    worth = reports.stock_return(([sale("A", 10)], [stock_row("A", 10, day(1)), stock_row("B", 100, None), stock_row("C", 1, None)]))
+    assert [(x[0][0], x[5]) for x in worth["rows"]] == [("A", 1.2), ("B", 0)] and worth["kpis"][2]["value"] == 500
+    fresh = [("A", "a", day(60), 10, 6, 60, 30), ("B", "b", day(60), 10, 0, 0, 0), ("C", "c", day(5), 10, 0, 0, 0), ("D", "d", day(60), 10, 1, 5, 2)]
+    assert {x[1][0]: x[0] for x in reports.newcomers(fresh, today)["rows"]} == {
+        "A": "Przyjął się", "B": "Stoi", "C": "Za wcześnie", "D": "Idzie powoli"}
+    season = reports.seasons([("g", 2025, 12, 10), ("g", 2026, 11, 90), ("g", 2024, 12, 5)], today)
+    assert season["rows"][0][:4] == ["g", "listopad", 100, 10] and season["rows"][0][-1] == 90
+    assert season["chart"]["series"][1]["values"][0] == 5
+    payers = [("Alfa", day(50), day(60), 0), ("Alfa", day(50), day(40), 0), ("Beta", day(20), None, 30), ("Beta", day(-5), None, 99)]
+    assert reports.punctuality(payers, today)["rows"] == [["Beta", 0, 1, 20, 30], ["Alfa", 1, 1, 5, 0]]
+    need = reports.min_stock(([("A", "A", "g", 1, 0, 90, day(1), None, 5, "x")], [("A", 9, "1", None)]))
+    assert need["rows"][0][-1] == reports.MIN_DAYS and need["kpis"][0]["value"] == 1
+    gone = reports.losses([("A", 13, 2, 20, day(9)), ("A", 12, 1, 5, day(3))])["rows"][0]
+    assert gone[1:6] == [2, 20, 1, 5, -15]
+    papers = reports.documents([(21, 2, 100, 60, 123, 123, 0), (11, 1, 50, 20, 60, 0, 0), (2, 1, 80, 50, 98, 8, 0)])
+    assert [k["value"] for k in papers["kpis"]] == [131, 0, 90]
+    assert reports.hours([(9, 3, 30, 1), (None, 4, 9, 2)])["rows"] == [["09:00", 3, 30, 10]]
+    pile = reports.running([(1, dt.datetime(2026, 12, 1), "", None, 5, 1), (2, dt.datetime(2026, 12, 3), "", None, 5, 1)], today.replace(day=1), today)
+    assert pile["series"][0]["values"][:4] == [5, 5, 10, 10] and pile["series"][0]["values"][28] is None
     changes = reports.price_changes([("A", "a", "X", 10, 12, 5, day(3)), ("B", "b", "X", 10, 10, 5, day(3))])
     assert len(changes["rows"]) == 1 and changes["rows"][0][5] == 10
     assert reports.basket([("a", "b", 5, 10, 20)])["rows"] == [["a", "b", 5, 50]]
@@ -186,7 +207,7 @@ def check_ready_reports():
     assert web.group_label("3", {"3": "Dom"}) == "Dom (3)" and web.group_label("3", {}) == "Grupa 3"
     assert web.group_label("Podstawowa", {}) == "Podstawowa"
     for key, info in reports.CATALOG.items():  # pusta baza nie wywraca żadnego raportu
-        reports.build(key, {"assortment": ([], [], []), "cards": ([], [])}.get(info[4], []), today, p)
+        reports.build(key, {"assortment": ([], [], []), "cards": ([], []), "yearly": ([], [])}.get(info[4], []), today, p)
     assert reports.overview([], [], [], [], ([], [], []), today)["history"] is None
     h = reports.history([(2025, dt.datetime(2025, 3, 5), 10, 12, 100, 120), (2026, dt.datetime(2026, 1, 2), 20, 20, 200, 200)], today)
     assert h["rows"][0] == ["2026", 20, 20, 200, 200] and h["rows"][1][0] == "2025 (od 05.03)"
@@ -216,7 +237,7 @@ def check_builder():
     assert page["kpis"][0]["value"] == 400
 
 
-def check_database():
+def database_client():
     if os.path.exists(db.config_path()):
         os.remove(db.config_path())
     real = db.load.__globals__["configparser"].ConfigParser(interpolation=None)
@@ -228,6 +249,10 @@ def check_database():
     client = web.app.test_client()
     with client.session_transaction() as session:
         session["ok"] = True
+    return client
+
+
+def check_tiles_db(client):
     for m in query.MEASURES:
         for d in query.DIMENSIONS:
             r = client.post("/api/tile", json={"measure": m, "dimension": d, "from": "2026-12-01", "to": "2026-12-31"})
@@ -244,6 +269,9 @@ def check_database():
         r = client.post("/api/tile", json={"measure": m, "limit": 5})
         assert r.status_code == 200 and r.json["rows"], (m, r.json)
         print(m, "pozycji:", r.json["count"], "razem:", r.json["total"], "|", r.json["note"])
+
+
+def check_reports_db(client):
     for key in reports.CATALOG:
         began = time.monotonic()
         r = client.post("/api/report", json={"key": key, "from": "2026-12-01", "to": "2026-12-28", "compare": "prev"})
@@ -261,6 +289,9 @@ def check_database():
     month = client.post("/api/tile", json={"measure": "netto", "dimension": "brak",
                                            "from": "2026-12-01", "to": "2026-12-31"}).json["rows"][0][1]
     assert abs(sales["kpis"][0]["value"] - month) < 0.01, ("raport i kafelek", sales["kpis"][0]["value"], month)
+
+
+def check_builder_db(client):
     for spec in ({"rows": ["towar"], "measures": ["netto", "zysk"]}, {"rows": ["grupa"], "measures": ["netto"], "across": "miesiac"},
                  {"rows": ["klient", "towar"], "measures": ["netto"], "client": "a"},
                  {"rows": ["dzien", "dokument", "typ"], "measures": ["netto", "rabat"]},
@@ -280,10 +311,13 @@ def check_database():
     days = client.post("/api/tile", json={"measure": "netto", "dimension": "dzien",
                                           "from": "2026-12-01", "to": "2026-12-31"}).json["rows"]
     assert abs(sum(v for _, v in days) - total) < 0.01
-    print("OK: wszystkie kafelki na bazie, suma dni = suma miesiąca =", round(total, 2))
+    print("OK: kreator zgodny z kafelkami, suma dni = suma miesiąca =", round(total, 2))
 
 
 if __name__ == "__main__":
     check_offline()
     if "--baza" in sys.argv:
-        check_database()
+        parts = {"kafelki": check_tiles_db, "raporty": check_reports_db, "kreator": check_builder_db}
+        for name in [a for a in sys.argv if a in parts] or parts:
+            parts[name](database_client())
+            print("OK baza:", name)

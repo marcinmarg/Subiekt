@@ -5,21 +5,31 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kafelki – {% block title %}{% endblock %}</title>
 <style>
-body{margin:0;font:15px/1.5 system-ui,"Segoe UI",sans-serif;background:#f4f4f2;color:#1d1f21}
-main{max-width:520px;margin:24px auto;padding:20px;background:#fff;border:1px solid #e2e2de;border-radius:12px}
-h1{font-size:20px;margin:0 0 14px}
-h2{font-size:15px;margin:20px 0 8px}
-label{display:block;margin:0 0 10px}
-input:not([type=checkbox]),select{display:block;width:100%;box-sizing:border-box;margin-top:3px;font:inherit;padding:7px 9px;border:1px solid #c9c9c4;border-radius:6px}
-button{font:inherit;padding:7px 14px;border:1px solid #c9c9c4;border-radius:6px;background:#fff;cursor:pointer}
-button.main{background:#0f766e;border-color:#0f766e;color:#fff}
-small{color:#6b6f72}
-#msg{min-height:1.5em}
-.error{color:#b42318}
+body{margin:0;min-height:100vh;display:flex;font:15px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;background:#e9ecf4;color:#12172b}
+main{width:min(560px,100%);margin:auto;padding:36px;background:#fff;border-radius:28px;box-sizing:border-box}
+main.small{width:min(400px,100%)}
+.mark{display:grid;grid-template-columns:1fr 1fr;gap:5px;width:56px;height:56px;margin-bottom:22px}
+.mark i{border-radius:9px;background:#2b4dff}
+.mark i:nth-child(2){background:#ffb41f;border-radius:50%}.mark i:nth-child(3){background:#ff5c8a;border-radius:50%}.mark i:nth-child(4){background:#12b886}
+h1{font:700 30px/1.15 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;letter-spacing:-.022em;margin:0 0 6px}
+h2{font-size:17px;margin:28px 0 10px}
+p{margin:0 0 18px}
+label{display:block;margin:0 0 14px}
+input:not([type=checkbox]),select{display:block;width:100%;box-sizing:border-box;margin-top:5px;font:inherit;padding:11px 14px;border:1px solid #d3d8e6;border-radius:12px;background:#fff}
+input[type=checkbox]{width:18px;height:18px;vertical-align:-4px;accent-color:#2b4dff}
+button{font:inherit;font-weight:600;padding:11px 20px;border:0;border-radius:12px;background:#f0f2f8;cursor:pointer}
+button.main{background:#12172b;color:#fff}
+.small button.main{width:100%}
+:focus-visible{outline:3px solid #8ea2ff;outline-offset:2px}
+a{color:#2b4dff}
+small{color:#5a6178}
+#msg{min-height:1.5em;margin:14px 0 0}
+.error{color:#c0213f}
+@media(max-width:600px){main{padding:26px 20px;border-radius:0;min-height:100vh}}
 </style>
 </head>
 <body>
-<main>{% block body %}{% endblock %}</main>
+<main class="{% block size %}{% endblock %}"><div class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></div>{% block body %}{% endblock %}</main>
 <script>
 const msg = (text, error) => { const m = document.querySelector('#msg'); m.textContent = text; m.className = error ? 'error' : ''; };
 async function post(url, body) {

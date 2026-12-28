@@ -98,11 +98,11 @@ function builderForm(result) {
 }
 
 async function fillReport(box, spec) {
-  box.replaceChildren(el('p', 'muted', 'Liczę…'));
+  box.replaceChildren(waiting());
   try {
     const data = await send('/api/custom', 'POST', {spec, from: $('#from').value, to: $('#to').value});
     box.replaceChildren();
-    renderInto(box, spec.name || 'Raport', data, '#be185d');
+    renderInto(box, spec.name || 'Raport', data, '#00758a');
   } catch (e) { box.replaceChildren(el('p', 'error', e.message)); }
 }
 function runBuilder(box) {
