@@ -1,0 +1,27 @@
+KAFELKI - własne raporty z Subiekta GT
+
+INSTALACJA (na komputerze, który widzi serwer SQL Subiekta)
+1. Zainstaluj Pythona 3.10 lub nowszego (python.org), zaznacz "Add to PATH".
+2. Rozpakuj paczkę do dowolnego folderu.
+3. Kliknij dwukrotnie Uruchom.bat. Za pierwszym razem pobierze biblioteki (potrzebny internet).
+4. W przeglądarce otworzy się "Pierwsze uruchomienie": podaj serwer, bazę, konto SQL
+   i ustaw hasło do programu.
+
+KONTO SQL
+Użyj konta tylko do odczytu (plik konto_tylko_odczyt.sql). Nie używaj konta "sa".
+Program tylko czyta bazę.
+
+TELEFON
+W Ustawieniach zaznacz dostęp z sieci, zamknij program i uruchom ponownie.
+Gdy Windows zapyta o zaporę, zezwól tylko dla sieci prywatnej.
+Telefon musi być w tej samej sieci Wi-Fi. Połączenie nie jest szyfrowane:
+nie wystawiaj programu do internetu.
+
+ZAPOMNIANE HASŁO
+W pliku config.ini usuń linię zaczynającą się od password_hash, uruchom program
+i ustaw hasło od nowa.
+
+UWAGI DO LICZB
+- Wartość zapasu to stan razy ostatnia cena zakupu netto (szacunek).
+- Należności i zobowiązania wynikają z wpłat zapisanych w Subiekcie.
+- "Kreator raportów" w menu: wybierz wiersze, liczby i filtry, nazwij i zapisz. Bez SQL.

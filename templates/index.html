@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kafelki – raporty z Subiekta</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+</head>
+<body>
+<aside id="side">
+  <a class="brand" href="#start"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Kafelki</a>
+  <nav id="nav" aria-label="Raporty"></nav>
+  <div class="side-foot">
+    {% if local %}<a href="/ustawienia" data-icon="gear">Ustawienia</a>{% endif %}
+    <button id="logout" data-icon="exit">Wyloguj</button>
+  </div>
+</aside>
+<div id="content">
+  <header class="top">
+    <button id="menu" class="icon-btn" aria-label="Menu" data-icon="menu"></button>
+    <div class="heading"><h1 id="title"></h1><p id="question"></p></div>
+    <div id="period">
+      <select id="preset" aria-label="Okres">
+        <option value="month">Ten miesiąc</option>
+        <option value="prev">Poprzedni miesiąc</option>
+        <option value="d30">Ostatnie 30 dni</option>
+        <option value="year">Ten rok</option>
+        <option value="y1">Ostatnie 12 miesięcy</option>
+        <option value="custom">Własny zakres</option>
+      </select>
+      <input type="date" id="from" aria-label="Od">
+      <input type="date" id="to" aria-label="Do">
+      <select id="compare" aria-label="Porównaj z">
+        <option value="prev">wobec poprzedniego okresu</option>
+        <option value="year">wobec roku wcześniej</option>
+      </select>
+    </div>
+    <button id="add" class="main">+ Dodaj kafelek</button>
+  </header>
+  <main id="view"></main>
+  <main id="grid" hidden></main>
+</div>
+
+<dialog id="dlg">
+  <form method="dialog" id="form">
+    <label>Tytuł <input name="title" maxlength="80" placeholder="(z miary i podziału)"></label>
+    <label>Co liczyć <select name="measure"></select></label>
+    <label class="std">Podział <select name="dimension"></select></label>
+    <label>Widok <select name="view"></select></label>
+    <label><span id="textLabel"></span> <input name="text" maxlength="100"></label>
+    <label class="rep">Sprzedaż z ilu ostatnich dni <input name="days" type="number" min="1" max="3650" value="90"></label>
+    <label class="rep">Zapas ma starczyć na ile dni (co zamówić) <input name="cover" type="number" min="1" max="365" value="30"></label>
+    <label>Ile pozycji <input name="limit" type="number" min="1" max="5000" value="20"></label>
+    <label class="std"><input type="checkbox" name="below_cost"> tylko sprzedaż poniżej kosztu</label>
+    <label class="std"><input type="checkbox" name="ascending"> od najmniejszych</label>
+    <menu><button value="cancel" formnovalidate>Anuluj</button><button value="ok" class="main">Zapisz</button></menu>
+  </form>
+</dialog>
+
+<script src="{{ url_for('static', filename='chart.umd.min.js') }}"></script>
+<script>const META = {{ meta|tojson }}, CATALOG = {{ catalog|tojson }};</script>
+<script src="{{ url_for('static', filename='tiles.js') }}"></script>
+<script src="{{ url_for('static', filename='builder.js') }}"></script>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

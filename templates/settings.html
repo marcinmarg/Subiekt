@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}ustawienia{% endblock %}
+{% block body %}
+<h1>{{ 'Pierwsze uruchomienie' if first else 'Ustawienia' }}</h1>
+{% if not drivers %}<p class="error">Brak sterownika ODBC do SQL Server. Zainstaluj „ODBC Driver 18 for SQL Server” ze strony Microsoftu i uruchom program ponownie.</p>{% endif %}
+<form id="f">
+  <h2>Baza Subiekta</h2>
+  <label>Serwer SQL <input name="server" value="{{ v.server }}" placeholder="KOMPUTER\INSERTGT" required></label>
+  <label>Nazwa bazy <input name="database" value="{{ v.database }}" required></label>
+  <label><input type="checkbox" name="trusted_connection" {{ 'checked' if v.trusted_connection == 'yes' }}> logowanie kontem Windows</label>
+  <label>Użytkownik SQL <input name="user" value="{{ v.user }}" autocomplete="off"></label>
+  <label>Hasło SQL <input type="password" name="password" autocomplete="new-password" placeholder="{{ 'bez zmian' if has_db_password }}"></label>
+  <label>Sterownik <select name="driver">{% for d in drivers %}<option {{ 'selected' if d == v.driver }}>{{ d }}</option>{% endfor %}</select></label>
+  <button type="button" id="test">Sprawdź połączenie</button>
+  <h2>Typy dokumentów</h2>
+  <label>Sprzedaż <input name="sales" value="{{ sales }}" required></label>
+  <label>Zakupy <input name="purchases" value="{{ purchases }}" required></label>
+  <h2>Dostęp</h2>
+  <label>{{ 'Hasło do programu' if first else 'Nowe hasło do programu' }} <small>(min. 8 znaków)</small>
+    <input type="password" name="app_password" minlength="8" autocomplete="new-password" {{ 'required' if first }} placeholder="{{ '' if first else 'bez zmian' }}"></label>
+  <label><input type="checkbox" name="lan" {{ 'checked' if lan }}> dostęp z telefonu i innych komputerów w sieci firmowej</label>
+  <small>Po włączeniu uruchom program ponownie. Adres: {{ addresses|join(', ') or 'sprawdź adres IP komputera' }}. Połączenie nie jest szyfrowane, więc używaj tylko w zaufanej sieci.</small>
+  <p><button class="main">Zapisz</button> {% if not first %}<a href="/">Wróć do pulpitu</a>{% endif %}</p>
+</form>
+<p id="msg" role="status"></p>
+{% endblock %}
+{% block script %}
+const form = document.querySelector('#f');
+const values = () => ({...Object.fromEntries(new FormData(form)), trusted_connection: form.trusted_connection.checked, lan: form.lan.checked});
+const fail = x => msg(x.message, true);
+document.querySelector('#test').onclick = () => { msg('Łączę…'); post('/api/settings/test', values()).then(d => msg(d.message, d.admin)).catch(fail); };
+form.onsubmit = e => {
+  e.preventDefault();
+  post('/api/settings', values()).then(() => {
+    if ({{ first|tojson }}) location.href = '/';
+    else msg('Zapisano. Zmiana dostępu z sieci wymaga ponownego uruchomienia programu.');
+  }).catch(fail);
+};
+{% endblock %}

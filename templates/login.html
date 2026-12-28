@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}logowanie{% endblock %}
+{% block body %}
+<h1>Kafelki</h1>
+<form id="f">
+  <label>Hasło <input type="password" name="password" autocomplete="current-password" required autofocus></label>
+  <button class="main">Zaloguj</button>
+</form>
+<p id="msg" role="alert"></p>
+{% endblock %}
+{% block script %}
+document.querySelector('#f').onsubmit = e => {
+  e.preventDefault();
+  post('/login', {password: e.target.password.value}).then(() => location.href = '/').catch(x => msg(x.message, true));
+};
+{% endblock %}

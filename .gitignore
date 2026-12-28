@@ -1,0 +1,9 @@
+config.ini
+pulpit.json
+moje_raporty.json
+grupy.json
+dist/
+__pycache__/
+*.tmp
+*.log
+.impeccable/

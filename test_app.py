@@ -1,0 +1,289 @@
+"""python test_app.py  (bez bazy)   |   python test_app.py --baza  (każda miara x podział na żywej bazie)"""
+import datetime as dt
+import os
+import sys
+import tempfile
+import time
+import zipfile
+
+TMP = tempfile.mkdtemp()
+REAL_CONFIG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.ini")
+os.environ["KAFELKI_CONFIG"] = os.path.join(TMP, "config.ini")  # testy nie ruszają prawdziwych ustawień
+
+import app as web
+import builder
+import db
+import pakiet
+import query
+import reports
+import settle
+import stock
+
+
+def check_offline():
+    for m in query.MEASURES:
+        for d in query.DIMENSIONS:
+            sql, params = query.build({"measure": m, "dimension": d, "text": "x'; DROP TABLE a--", "below_cost": True},
+                                      "2026-12-01", "2026-12-31", [21, 2])
+            assert sql.count("?") == len(params), (m, d)
+            assert "DROP" not in sql and sql.startswith("SELECT"), (m, d)
+    assert params[-1] == "%x'; DROP TABLE a--%"
+    for bad in ({"measure": "netto; --", "dimension": "towar"}, {"measure": "netto", "dimension": "x"}):
+        try:
+            query.build(bad, "2026-12-01", "2026-12-31", [21])
+        except ValueError:
+            continue
+        raise AssertionError(bad)
+
+    sql, params = query.build({"measure": "zakupy", "dimension": "klient", "below_cost": True},
+                              "2026-12-01", "2026-12-31", [21], [1, 5])
+    assert params[:2] == [1, 5] and "ob_WartMag >" not in sql and sql.count("?") == len(params)
+    sql, params = stock.snapshot_sql(dt.datetime(2026, 1, 1), [21, 2], [1])
+    assert sql.count("?") == len(params)
+    check_reports()
+    check_settlements()
+    check_ready_reports()
+    check_builder()
+
+    check_access()
+    check_package()
+    print("OK: testy bez bazy")
+
+
+FORM = {"server": "s", "database": "b", "user": "u", "password": "sql", "sales": "21,2", "purchases": "1",
+        "app_password": "testowe-haslo-1"}
+PHONE = {"environ_base": {"REMOTE_ADDR": "192.168.1.50"}}
+
+
+def check_access():
+    if os.path.exists(db.config_path()):
+        os.remove(db.config_path())
+    owner = web.app.test_client()
+    # przed ustawieniem hasła: tylko ten komputer
+    assert owner.get("/").headers["Location"] == "/ustawienia"
+    assert owner.get("/ustawienia").status_code == 200
+    assert owner.get("/", **PHONE).status_code == 403
+    assert owner.get("/ustawienia", headers={"Host": "zla-strona.pl"}).status_code == 403
+    assert owner.post("/api/settings", data="x", content_type="text/plain").status_code == 400
+    assert owner.post("/api/settings", json={**FORM, "app_password": "krotkie"}).status_code == 400
+    assert owner.post("/api/settings", json={**FORM, "sales": "1;drop"}).status_code == 400
+    assert owner.post("/api/settings", json=FORM).status_code == 200
+    assert "testowe-haslo-1" not in open(db.config_path(), encoding="utf-8").read()
+
+    assert owner.get("/").status_code == 200
+    assert owner.put("/api/layout", json=[{"measure": "hack"}]).status_code == 400
+    assert owner.put("/api/layout", data="[]", content_type="text/plain").status_code == 400
+    assert web.clean_layout([{"measure": "netto", "dimension": "towar", "view": "tabela", "w": 99, "x": 1}])[0]["w"] == 12
+    assert 'value="sql"' not in owner.get("/ustawienia").get_data(as_text=True)
+
+    phone = web.app.test_client()
+    assert phone.get("/", **PHONE).headers["Location"] == "/login"
+    assert phone.post("/api/tile", json={}, **PHONE).status_code == 401
+    assert phone.post("/login", json={"password": "zle"}, **PHONE).status_code == 401
+    assert phone.post("/login", json={"password": "testowe-haslo-1"}, **PHONE).status_code == 200
+    assert phone.get("/", **PHONE).status_code == 200
+    # zalogowany z sieci nie zmienia ustawień
+    assert phone.get("/ustawienia", **PHONE).status_code == 403
+    assert phone.post("/api/settings", json=FORM, **PHONE).status_code == 403
+    # nowe hasło wylogowuje pozostałych
+    assert owner.post("/api/settings", json={**FORM, "app_password": "inne-haslo-22"}).status_code == 200
+    assert phone.get("/", **PHONE).status_code == 302
+    for _ in range(5):
+        assert phone.post("/login", json={"password": "zle"}, **PHONE).status_code == 401
+    assert phone.post("/login", json={"password": "inne-haslo-22"}, **PHONE).status_code == 429
+
+
+def check_package():
+    names = zipfile.ZipFile(pakiet.build(os.path.join(TMP, "k.zip"))).namelist()
+    assert "Kafelki/app.py" in names
+    assert not [n for n in names if n.endswith(("config.ini", "pulpit.json")) or "test" in n], names
+
+
+def check_reports():
+    today = dt.datetime(2026, 12, 28)
+    old, new = dt.datetime(2024, 1, 1), dt.datetime(2026, 12, 1)
+    #       symbol, nazwa, grupa, stan, rez, sprzedane, ost. sprzedaż, ost. zakup, cena, dostawca
+    rows = [("A", "stary", "g", 5, 0, 0, old, old, 10, "X"),
+            ("B", "nowy zakup", "g", 5, 0, 0, None, new, 10, "X"),
+            ("C", "schodzi", "g", 3, 1, 90, new, new, 2, "Y"),
+            ("D", "duzo", "h", 100, 0, 9, new, old, None, None)]
+    idle = stock.report("zalegajace", rows, today, 365, 30, "", 10)
+    assert [r[0] for r in idle["rows"]] == ["A · stary"] and idle["total"] == 50 and "1 towarów bez ceny" in idle["note"]
+    order = stock.report("zamowienia", rows, today, 90, 30, "", 10)
+    # C: 1 szt. dziennie, wolne 2, na 30 dni brakuje 28
+    assert order["rows"] == [["C · schodzi", "Y", 2.0, 90.0, 2, 28, 56.0]], order["rows"]
+    groups = stock.report("zapas", rows, today, 90, 30, "", 1)
+    assert groups["count"] == 2 and groups["total"] == 106 and len(groups["rows"]) == 1
+    assert stock.report("zalegajace", rows, today, 365, 30, "STARY", 10)["count"] == 1
+
+
+def check_settlements():
+    today = dt.datetime(2026, 12, 28)
+    day = lambda back: today - dt.timedelta(days=back)
+    #       typ, id, nazwa, dokument, data, termin, kwota, częściowo spłacone
+    rows = [(39, 1, "Alfa", "FS 1", day(200), day(100), 100, 0),
+            (39, 1, "Alfa", "FS 2", day(20), day(10), 50, 1),
+            (39, 1, "Alfa", "FS 3", day(1), day(-7), 25, 0),
+            (40, 2, "Beta", "FZ 1", day(40), None, 70, 0)]
+    r = settle.report("naleznosci", rows, today, "", 10)
+    assert r["rows"] == [["Alfa", 175.0, 150.0, 50.0, 0.0, 100.0, day(100).strftime("%Y-%m-%d")]], r["rows"]
+    assert r["total"] == 175 and "67%" in r["note"]
+    late = settle.report("przeterminowane", rows, today, "", 10)
+    assert [x[0] for x in late["rows"]] == ["FS 1", "FS 2"] and late["total"] == 150
+    assert settle.report("zobowiazania", rows, today, "", 10)["rows"][0][4] == 70  # bez terminu liczy od daty
+    assert settle.report("naleznosci", rows, today, "beta", 10)["rows"] == []
+
+
+def check_ready_reports():
+    today = dt.datetime(2026, 12, 28)
+    day = lambda back: today - dt.timedelta(days=back)
+    p = reports.periods(dt.datetime(2026, 12, 1), dt.datetime(2026, 12, 28), "prev")
+    assert p["prev_end"] <= p["start"] and p["end"] - p["start"] == p["prev_end"] - p["prev_start"]
+    month = reports.periods(dt.datetime(2026, 12, 1), dt.datetime(2026, 12, 28), "prev")
+    assert (month["prev_start"], month["prev_end"]) == (dt.datetime(2026, 11, 1), dt.datetime(2026, 11, 29))
+    whole = reports.periods(dt.datetime(2026, 11, 1), dt.datetime(2026, 11, 30), "prev")
+    assert (whole["prev_start"], whole["prev_end"]) == (dt.datetime(2026, 10, 1), dt.datetime(2026, 11, 1))
+    p = reports.periods(dt.datetime(2026, 12, 3), dt.datetime(2026, 12, 28), "prev")
+    #       id, data, sprzedawca, klient, netto, koszt
+    docs = [(1, day(1), "Ola", None, 100, 60), (2, day(2), "Ola", None, 100, 60), (3, day(30), "Jan", None, 400, 100)]
+    r = reports.sales_time(docs, p)
+    k = {x["label"]: x for x in r["kpis"]}
+    assert k["Sprzedaż netto"]["value"] == 200 and k["Sprzedaż netto"]["delta"] == -50 and k["Zysk"]["value"] == 80
+    assert sum(x[2] for x in r["rows"]) == 200 and sum(x[3] for x in r["rows"]) == 400
+    assert "o 50,0% mniej" in r["lead"], r["lead"]
+    #       symbol, nazwa, grupa, ilość, netto, koszt, strata
+    products = [("A", "a", "g", 1, 800, 500, 0), ("B", "b", "g", 1, 150, 160, 10), ("C", "c", "h", 1, 50, 20, 0)]
+    assert [x[0] for x in reports.abc(products)["rows"]] == ["A", "B", "C"]
+    assert reports.margin(products)["rows"][0][0] == "B · b"
+    #        nazwa, pierwszy, ostatni, dokumentów, w roku, rok, poprzedni
+    people = [("Stały", day(700), day(5), 30, 12, 900, 800), ("Zniknął", day(600), day(200), 8, 2, 100, 500),
+              ("Raz", day(400), day(400), 1, 0, 0, 50)]
+    assert [x[1] for x in reports.customers(people, today)["rows"]] == ["Stali", "Utraceni", "Jednorazowi"]
+    assert [x[0] for x in reports.lost(people, today)["rows"]] == ["Zniknął"]
+    money = [(39, 1, "Alfa", "FS 1", day(10), day(-3), 100, 1), (40, 2, "Beta", "FZ 1", day(10), day(-10), 40, 1),
+             (39, 1, "Alfa", "FS 0", day(90), day(60), 999, 0)]
+    cash = reports.cashflow(money, today)
+    assert [x["value"] for x in cash["kpis"]] == [100, 40, 60] and len(cash["rows"]) == 2
+    old = (39, 1, "Alfa", "FS stara", day(900), day(800), 500, 0)
+    owed = reports.receivables([*money, old], today)
+    assert [k["value"] for k in owed["kpis"]] == [1099, 999, 500, 1599] and owed["rows"][0][0] == "FS 0"
+    stock_row = lambda s, qty, sold_at: (s, s, "g", qty, 0, 0, sold_at, None, 5, "x")
+    sale = lambda s, qty: (s, s, "g", qty, qty * 10, qty * 4, 0)
+    mix = ([sale("A", 20), sale("B", 4), sale("D", 3)], [sale("A", 10), sale("C", 30), sale("D", 9)],
+           [stock_row("Z", 7, day(400))])
+    assert {x[1][0]: x[0] for x in reports.assortment(mix, today)["rows"]} == {
+        "A": "Inwestuj", "B": "Ma potencjał", "C": "Spada", "Z": "Wycofaj"}
+    best = reports.bestsellers([("A", "a", 2026, 11, 2, 100), ("B", "b", 2026, 12, 1, 500)], today)
+    assert "Listopad" in best["lead"] and best["rows"][0][-1] == 500 and len(best["rows"][0]) == 10
+    changes = reports.price_changes([("A", "a", "X", 10, 12, 5, day(3)), ("B", "b", "X", 10, 10, 5, day(3))])
+    assert len(changes["rows"]) == 1 and changes["rows"][0][5] == 10
+    assert reports.basket([("a", "b", 5, 10, 20)])["rows"] == [["a", "b", 5, 50]]
+    assert [reports.plural(n, "a", "b", "c")[-1] for n in (1, 3, 12, 21, 1294)] == ["a", "b", "c", "c", "b"]
+    assert reports.pl(1234567.4) == "1\xa0234\xa0567\xa0zł"
+    with web.app.app_context():
+        page = web.app.jinja_env.from_string("{{ c|tojson }}").render(c=dict.fromkeys(["b", "a"], 1))
+        assert page.index('"b"') < page.index('"a"'), "menu posortowane alfabetycznie"
+    assert web.group_label("3", {"3": "Dom"}) == "Dom (3)" and web.group_label("3", {}) == "Grupa 3"
+    assert web.group_label("Podstawowa", {}) == "Podstawowa"
+    for key, info in reports.CATALOG.items():  # pusta baza nie wywraca żadnego raportu
+        reports.build(key, {"assortment": ([], [], []), "cards": ([], [])}.get(info[4], []), today, p)
+    assert reports.overview([], [], [], [], ([], [], []), today)["history"] is None
+    h = reports.history([(2025, dt.datetime(2025, 3, 5), 10, 12, 100, 120), (2026, dt.datetime(2026, 1, 2), 20, 20, 200, 200)], today)
+    assert h["rows"][0] == ["2026", 20, 20, 200, 200] and h["rows"][1][0] == "2025 (od 05.03)"
+
+
+def check_builder():
+    today = dt.datetime(2026, 12, 28)
+    spec = builder.clean({"source": "sprzedaz", "rows": ["towar"], "measures": ["netto", "marza"], "across": "miesiac",
+                          "compare": "prev", "product": "a'; DROP TABLE x--", "client": "b", "group": "3", "seller": "Ola",
+                          "weekday": "0", "minimum": "10", "chart": "bar", "evil": 1})
+    text, params = builder.sql(spec, today, today, [21, 2])
+    assert text.count("?") == len(params) and "DROP" not in text and "evil" not in spec
+    for bad in ({"source": "x"}, {"source": "sprzedaz", "rows": ["1; DROP"], "measures": ["netto"]},
+                {"source": "sprzedaz", "rows": ["towar"], "measures": []},
+                {"source": "zakupy", "rows": ["towar"], "measures": ["zysk"]},
+                {"source": "sprzedaz", "rows": ["towar"], "measures": ["netto"], "across": "towar"}):
+        try:
+            builder.clean(bad)
+        except ValueError:
+            continue
+        raise AssertionError(("przeszło", bad))
+    # wiersz z bazy: towar, miesiąc, netto, brutto, koszt, ilość, dokumenty, rabat
+    now = [("A", "2026-11", 100, 123, 60, 2, 1, 0), ("A", "2026-12", 300, 369, 100, 3, 2, 0), ("B", "2026-12", 5, 6, 1, 1, 1, 0)]
+    page = builder.table(spec, now, [("A", "2026-10", 200, 0, 0, 0, 1, 0)])
+    assert [c["label"] for c in page["columns"]] == ["Towar", "2026-11", "2026-12", "Wartość netto razem", "Marża razem", "Wcześniej", "Zmiana"]
+    assert page["rows"] == [["A", 100, 300, 400, 60, 200, 100]], page["rows"]
+    assert page["kpis"][0]["value"] == 400
+
+
+def check_database():
+    if os.path.exists(db.config_path()):
+        os.remove(db.config_path())
+    real = db.load.__globals__["configparser"].ConfigParser(interpolation=None)
+    assert real.read(REAL_CONFIG, encoding="utf-8-sig"), "brak config.ini z połączeniem do bazy"
+    cp = db.load()
+    cp.read_dict({s: dict(real[s]) for s in ("database", "sales", "purchases")})
+    cp["app"]["password_hash"], cp["app"]["secret_key"] = "-", "test"
+    db.save(cp)
+    client = web.app.test_client()
+    with client.session_transaction() as session:
+        session["ok"] = True
+    for m in query.MEASURES:
+        for d in query.DIMENSIONS:
+            r = client.post("/api/tile", json={"measure": m, "dimension": d, "from": "2026-12-01", "to": "2026-12-31"})
+            assert r.status_code == 200, (m, d, r.json)
+    for m in query.PURCHASE_MEASURES:
+        for d in query.DIMENSIONS:
+            r = client.post("/api/tile", json={"measure": m, "dimension": d, "from": "2026-11-01", "to": "2026-12-31"})
+            assert r.status_code == 200, (m, d, r.json)
+    for m in stock.REPORTS:
+        r = client.post("/api/tile", json={"measure": m, "days": 90, "cover": 30, "limit": 5})
+        assert r.status_code == 200 and r.json["rows"], (m, r.json)
+        print(m, "pozycji:", r.json["count"], "razem:", r.json["total"])
+    for m in settle.REPORTS:
+        r = client.post("/api/tile", json={"measure": m, "limit": 5})
+        assert r.status_code == 200 and r.json["rows"], (m, r.json)
+        print(m, "pozycji:", r.json["count"], "razem:", r.json["total"], "|", r.json["note"])
+    for key in reports.CATALOG:
+        began = time.monotonic()
+        r = client.post("/api/report", json={"key": key, "from": "2026-12-01", "to": "2026-12-28", "compare": "prev"})
+        assert r.status_code == 200, (key, r.json)
+        print(f"{key}: {time.monotonic() - began:.1f}s, wierszy {len(r.json['rows'])} | {r.json['lead']}")
+    r = client.post("/api/overview", json={})
+    for row in r.json["history"]["rows"]:
+        print("rok |", row)
+    dec = client.post("/api/tile", json={"measure": "netto", "dimension": "brak", "from": "2025-12-01", "to": "2025-12-28"}).json["rows"][0][1]
+    year = [x for x in r.json["history"]["rows"] if x[0].startswith("2025")]
+    assert not year or abs(year[0][1] - (dec or 0)) < 0.01, ("lata i kafelek", year, dec)
+    assert r.status_code == 200, r.json
+    print("przegląd |", r.json["lead"], "|", [t["value"] for t in r.json["todos"]])
+    sales = client.post("/api/report", json={"key": "sales_time", "from": "2026-12-01", "to": "2026-12-31"}).json
+    month = client.post("/api/tile", json={"measure": "netto", "dimension": "brak",
+                                           "from": "2026-12-01", "to": "2026-12-31"}).json["rows"][0][1]
+    assert abs(sales["kpis"][0]["value"] - month) < 0.01, ("raport i kafelek", sales["kpis"][0]["value"], month)
+    for spec in ({"rows": ["towar"], "measures": ["netto", "zysk"]}, {"rows": ["grupa"], "measures": ["netto"], "across": "miesiac"},
+                 {"rows": ["klient", "towar"], "measures": ["netto"], "client": "a"},
+                 {"rows": ["dzien", "dokument", "typ"], "measures": ["netto", "rabat"]},
+                 {"rows": ["sprzedawca"], "measures": ["netto", "srednia"], "compare": "year", "weekday": "2"},
+                 {"rows": ["kwartal"], "measures": ["netto"], "across": "dzien_tyg", "group": "3", "product": "a"},
+                 {"rows": ["rok"], "measures": ["netto"], "source": "zakupy"}):
+        began = time.monotonic()
+        r = client.post("/api/custom", json={"spec": {"source": "sprzedaz", **spec}, "from": "2026-12-01", "to": "2026-12-28"})
+        assert r.status_code == 200, (spec, r.json)
+        print(f"kreator {spec['rows']}: {time.monotonic() - began:.1f}s, wierszy {len(r.json['rows'])}")
+    own = client.post("/api/custom", json={"spec": {"source": "sprzedaz", "rows": ["towar"], "measures": ["netto"], "limit": 5},
+                                           "from": "2026-12-01", "to": "2026-12-28"}).json["kpis"][0]["value"]
+    tile = client.post("/api/tile", json={"measure": "netto", "dimension": "brak", "from": "2026-12-01", "to": "2026-12-28"}).json["rows"][0][1]
+    assert abs(own - tile) < 0.01, ("kreator i kafelek", own, tile)
+    total = client.post("/api/tile", json={"measure": "netto", "dimension": "brak",
+                                           "from": "2026-12-01", "to": "2026-12-31"}).json["rows"][0][1]
+    days = client.post("/api/tile", json={"measure": "netto", "dimension": "dzien",
+                                          "from": "2026-12-01", "to": "2026-12-31"}).json["rows"]
+    assert abs(sum(v for _, v in days) - total) < 0.01
+    print("OK: wszystkie kafelki na bazie, suma dni = suma miesiąca =", round(total, 2))
+
+
+if __name__ == "__main__":
+    check_offline()
+    if "--baza" in sys.argv:
+        check_database()
