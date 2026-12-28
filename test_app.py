@@ -2,6 +2,8 @@
 import datetime as dt
 import os
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -50,6 +52,7 @@ def check_offline():
     check_builder()
     check_exclude()
     check_orders()
+    check_trends()
 
     check_access()
     check_package()
@@ -229,6 +232,9 @@ def check_ready_reports():
     fresh = [("A", "a", day(60), 10, 6, 60, 30), ("B", "b", day(60), 10, 0, 0, 0), ("C", "c", day(5), 10, 0, 0, 0), ("D", "d", day(60), 10, 1, 5, 2)]
     assert {x[1][0]: x[0] for x in reports.newcomers(fresh, today)["rows"]} == {
         "A": "Przyjął się", "B": "Stoi", "C": "Za wcześnie", "D": "Idzie powoli"}
+    goods = [("A", "ala", "g", 2, 100, 60, 0), ("B", "bob", "h", 1, 50, 20, 0), ("C", "cel", "g", 1, 300, 100, 0)]
+    inside = reports.build("by_group", goods, today, {**p, "group": "g"})
+    assert [r[0] for r in inside["rows"]] == ["C · cel", "A · ala"] and inside["kpis"][0]["value"] == 400, inside
     season = reports.seasons([("g", 2025, 12, 10), ("g", 2026, 11, 90), ("g", 2024, 12, 5)], today)
     assert season["rows"][0][:4] == ["g", "listopad", 100, 10] and season["rows"][0][-1] == 90
     assert season["chart"]["series"][1]["values"][0] == 5
@@ -301,6 +307,31 @@ def check_orders():
     assert orders.accuracy({"A": goods["A"]}, 7) == 100
 
 
+def check_trends():
+    """Liczenie wykresów jest w przeglądarce, więc sprawdza je Node (gdy jest zainstalowany)."""
+    if not shutil.which("node"):
+        return print("wykresy: pominięte, brak Node")
+    code = open(os.path.join(db.HERE, "static", "trends.js"), encoding="utf-8").read() + """
+const same = (a, b) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(JSON.stringify(a) + ' != ' + JSON.stringify(b)); };
+const days = new Map([['2025-03-01', [10, 4, 1]], ['2025-12-29', [500, 1, 1]], ['2026-01-05', [7, 1, 1]], ['2026-03-01', [20, 8, 2]], ['2026-03-02', [30, 9, 1]], ['2026-12-31', [999, 9, 9]]]);
+const line = (o, ...at) => trendLine(days, '2026-12-28', {view: 'rok', step: 'miesiac', running: false, ...o}, ...at);
+same(line({}, 2026, 0).sums[2], [50, 17, 3]);
+same(line({}, 2026, 0).total, [57, 18, 4]);                                      // bez dokumentu z przyszłości
+same(line({running: true}, 2026, 0).sums[11], [57, 18, 4]);
+same(line({}, 2025, 0, trendSlot('rok', 'dzien', 11, 28)).total, [10, 4, 1]);    // te same dni rok wcześniej
+const at = trendSlot('rok', 'dzien', 2, 1);                                      // 1 marca pod 1 marca, 29.02 puste
+same([line({step: 'dzien'}, 2026, 0).sums[at], line({step: 'dzien'}, 2025, 0).sums[at], line({step: 'dzien'}, 2026, 0).sums[at - 1]], [[20, 8, 2], [10, 4, 1], null]);
+same(line({view: 'miesiac'}, 2026, 1).sums.filter(x => x).length, 28);
+same(trendOthers({view: 'miesiac', compare: 'poprzedni'}, 2026, 0, 2024), [[2025, 11]]);
+same(trendOthers({view: 'rok', compare: 'lata'}, 2026, 0, 2024), [[2025, 0], [2024, 0]]);
+"""
+    path = os.path.join(TMP, "wykresy.js")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(code)
+    done = subprocess.run(["node", path], capture_output=True, text=True, encoding="utf-8")
+    assert done.returncode == 0, done.stderr
+
+
 def check_exclude():
     exclude.PATH = os.path.join(TMP, "wykluczone.json")
     items = [{"id": 7, "active": True}, {"id": 8, "active": False}]
@@ -362,6 +393,25 @@ def check_reports_db(client):
         r = client.post("/api/report", json={"key": key, "from": "2026-12-01", "to": "2026-12-28", "compare": "prev"})
         assert r.status_code == 200, (key, r.json)
         print(f"{key}: {time.monotonic() - began:.1f}s, wierszy {len(r.json['rows'])} | {r.json['lead']}")
+    got = client.get("/api/days").json
+    month = sum(r[1] for r in got["days"] if r[0][:7] == got["today"][:7])
+    hero = client.post("/api/overview", json={}).json["kpis"][0]["value"]
+    assert abs(month - hero) < 0.05, (month, hero)
+    print("wykresy: dni", len(got["days"]), "miesiąc zgodny z przeglądem")
+    # towary grupy muszą dać tę samą sumę co wiersz grupy
+    ask = {"from": "2026-12-01", "to": "2026-12-28"}
+    spec = {"source": "sprzedaz", "rows": ["grupa"], "measures": ["netto"], "limit": 5000}
+    for url, body, col in (("/api/report", {"key": "seasons"}, 2), ("/api/report", {"key": "by_group"}, 2),
+                           ("/api/report", {"key": "rotation"}, 1), ("/api/custom", {"spec": spec}, 1)):
+        whole = client.post(url, json={**body, **ask}).json
+        assert whole["drill"]
+        for row in [whole["rows"][0], *[r for r in whole["rows"][1:] if r[0] == "(bez grupy)"]]:
+            part = client.post(url, json={**body, **ask, "group": row[0]}).json
+            total = sum(r[col] for r in part["rows"])
+            assert not part["drill"] and part["columns"][0]["label"] == "Towar" and abs(total - row[col]) < 1, (body, total, row[col])
+            print("grupa:", body.get("key", "kreator"), len(part["rows"]), "towarów, suma zgodna")
+    assert client.post("/api/report", json={"key": "seasons", "group": "nie ma", **ask}).status_code == 400
+    assert client.post("/api/report", json={"key": "abc", "group": "x", **ask}).status_code == 400
     for cover in orders.HORIZONS:
         r = client.post("/api/report", json={"key": "order_plan", "from": "2026-12-01", "to": "2026-12-28", "cover": cover}).json
         print("zamówienie", cover, r["lead"], [(k["label"], k["value"]) for k in r["kpis"]])

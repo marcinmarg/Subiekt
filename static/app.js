@@ -29,6 +29,7 @@ const PAGES = {
   ...CATALOG,
   gotowe: {section: 'Moje raporty', name: 'Gotowe zestawienia', question: 'Kliknij i zobacz. Każde można potem zmienić.', icon: 'layers'},
   wykluczone: {section: 'Start', name: 'Wykluczone firmy', question: 'Których firm nie liczyć w raportach?', icon: 'ban'},
+  wykresy: {section: 'Sprzedaż', name: 'Wykresy i porównania', question: 'Dni, tygodnie, miesiące i lata obok siebie.', icon: 'trend'},
   builder: {section: 'Moje raporty', name: 'Kreator raportów', question: 'Złóż własny raport: bez SQL, z klikania.', icon: 'grid', period: true},
   pulpit: {section: 'Start', name: 'Mój pulpit', question: 'Twoje własne kafelki. Przeciągaj i zmieniaj rozmiar.', icon: 'grid', period: true},
 };
@@ -36,7 +37,7 @@ const PAGES = {
 // menu: sekcje zwijane, otwarta jest ta z bieżącym raportem
 const sections = {};
 for (const [key, p] of [['start', PAGES.start], ['pulpit', PAGES.pulpit], ['wykluczone', PAGES.wykluczone],
-  ['gotowe', PAGES.gotowe], ['builder', PAGES.builder], ...Object.entries(CATALOG)]) {
+  ['gotowe', PAGES.gotowe], ['builder', PAGES.builder], ['wykresy', PAGES.wykresy], ...Object.entries(CATALOG)]) {
   if (!sections[p.section]) {
     const box = el('section'), links = el('div', 'links');
     if (p.section !== 'Start') {
@@ -109,7 +110,7 @@ function drawChart(box, c, tone, hero) {
   canvas.setAttribute('aria-label', c.series.map(s => s.label).join(', ') + (hero ? '' : '. Te same liczby są w tabeli niżej.'));
   box.append(canvas);
   const round = c.kind === 'doughnut', flat = c.kind === 'hbar', line = c.kind === 'line';
-  const color = i => hero ? ['#fff', '#8fa2ff'][i] : i === 0 ? tone : c.series[i].label.startsWith('Wy') ? SPENT : BEFORE;
+  const color = i => hero ? ['#fff', '#9fb0ff', '#ffcf70', '#6fe8bd', '#ff9dbd', '#ff7a45'][i % 6] : i === 0 ? tone : c.series[i].label.startsWith('Wy') ? SPENT : BEFORE;
   const fade = ({chart}) => {  // miękkie wypełnienie pod linią
     if (!chart.chartArea) return 'transparent';
     const g = chart.ctx.createLinearGradient(0, chart.chartArea.top, 0, chart.chartArea.bottom);
@@ -120,13 +121,14 @@ function drawChart(box, c, tone, hero) {
   const compact = v => Number(v).toLocaleString('pl-PL', {notation: Math.abs(v) >= 10000 ? 'compact' : 'standard'});
   const value = {beginAtZero: true, border: {display: false}, grid: {color: grid}, ticks: {color: ink, maxTicksLimit: 6, callback: compact}};
   const names = {border: {display: false}, grid: {display: false}, ticks: {color: ink, maxRotation: 0, autoSkip: !flat, autoSkipPadding: 14}};
+  if (c.pick) canvas.style.cursor = 'pointer';
   charts.push(new Chart(canvas, {
     type: flat ? 'bar' : c.kind,
     data: {labels: c.labels, datasets: c.series.map((s, i) => ({label: s.label, data: s.values,
-      ...(line ? {borderColor: color(i), borderWidth: i ? 2 : 3, tension: .35, pointRadius: 0, pointHoverRadius: 6, pointBackgroundColor: color(i), fill: !i, backgroundColor: fade}
+      ...(line ? {borderColor: color(i), borderWidth: i ? 2 : 3, cubicInterpolationMode: 'monotone', spanGaps: true, pointRadius: 0, pointHoverRadius: 6, pointBackgroundColor: color(i), fill: !i, backgroundColor: fade}
         : round ? {backgroundColor: [tone, ...ROUND], borderWidth: 3, borderColor: css('--tile'), borderRadius: 6}
         : {backgroundColor: color(i), borderRadius: 7, maxBarThickness: flat ? 24 : 44, categoryPercentage: .72, barPercentage: .92})}))},
-    options: {maintainAspectRatio: false, animation: calm ? false : {duration: 500}, indexAxis: flat ? 'y' : 'x', cutout: '68%',
+    options: {maintainAspectRatio: false, onClick: (e, items) => { if (c.pick && items.length) c.pick(items[0].index); }, animation: calm ? false : {duration: 500}, indexAxis: flat ? 'y' : 'x', cutout: '68%',
       interaction: {mode: round ? 'nearest' : 'index', intersect: round, axis: flat ? 'y' : 'x'},
       plugins: {legend: {display: round || c.series.length > 1, position: round ? 'right' : hero ? 'bottom' : 'top', align: hero ? 'start' : round ? 'center' : 'end',
           labels: {usePointStyle: true, pointStyle: 'circle', boxHeight: 7, color: ink, padding: 16,
@@ -147,6 +149,12 @@ function download(name, rows) {
   URL.revokeObjectURL(a.href);
 }
 
+function groupLink(name) {
+  const a = el('a', 'drill', name);
+  a.href = `${location.hash.split('/')[0]}/${encodeURIComponent(name)}`;
+  a.title = 'Pokaż towary z tej grupy';
+  return a;
+}
 function tablePanel(name, data) {
   const panel = el('section', 'panel table'), tools = el('div', 'tools'), search = el('input'), save = el('button', '', 'Pobierz do Excela');
   search.type = 'search'; search.placeholder = 'Szukaj na liście'; search.setAttribute('aria-label', 'Szukaj na liście');
@@ -157,7 +165,7 @@ function tablePanel(name, data) {
     const q = search.value.trim().toLowerCase();
     rows = q ? data.rows.filter(r => r.join(' ').toLowerCase().includes(q)) : data.rows;
     holder.replaceChildren(rows.length ? tableOf(data.columns.map(c => c.label), rows.slice(0, limit),
-      data.columns.map(c => v => v == null ? '—' : c.unit == null ? String(v) : fmt(v, c.unit)),
+      data.columns.map((c, i) => v => data.drill && !i ? groupLink(v) : v == null ? '—' : c.unit == null ? String(v) : fmt(v, c.unit)),
       data.columns.map(c => c.unit != null)) : el('p', 'muted', 'Nic nie pasuje.'));
     more.hidden = rows.length <= limit;
   };
@@ -185,7 +193,9 @@ function kpiCard(k) {
 }
 function heroCard(k, c) {
   const card = el('div', 'hero'), box = el('div', 'chart');
-  card.append(el('span', '', k.label), el('b', '', fmt(Math.round(k.value)) + ' zł'), deltaOf(k), box, el('small', '', 'Suma sprzedaży netto, dzień po dniu'));
+  const more = el('a', '', 'Cały rok, tygodnie i porównania');
+  more.href = '#wykresy';
+  card.append(el('span', '', k.label), el('b', '', fmt(Math.round(k.value)) + ' zł'), deltaOf(k), box, el('small', '', 'Suma sprzedaży netto, dzień po dniu'), more);
   return [card, box];
 }
 
@@ -227,6 +237,11 @@ function render(name, data, tone) {
 
 function renderInto(view, name, data, tone) {
   kpiCard.n = 0;
+  if (inside) {
+    const back = el('a', 'button back', 'Wróć do wszystkich grup');
+    back.href = location.hash.split('/')[0];
+    view.append(back);
+  }
   const lead = el('div', 'lead');
   lead.append(el('p', '', data.lead));
   if (data.period) lead.append(el('small', '', data.period));
@@ -290,16 +305,20 @@ function borrowPeriod(want) {
 }
 
 let seq = 0;
+let inside = '';
 async function show() {
-  const hash = location.hash.slice(1), own = /^my-(\d+)$/.exec(hash), preset = PRESETS[/^gotowe-(\d+)$/.exec(hash)?.[1]];
+  const [hash, group = ''] = location.hash.slice(1).split('/');
+  inside = decodeURIComponent(group);  // grupa towarów, do której wszedł użytkownik
+  const own = /^my-(\d+)$/.exec(hash), preset = PRESETS[/^gotowe-(\d+)$/.exec(hash)?.[1]];
   const key = own || preset || PAGES[hash] ? hash : 'start', mine = ++seq;
   borrowPeriod(preset?.period);
   const p = own ? {section: 'Moje raporty', name: saved[own[1]]?.name ?? 'Mój raport', question: 'Twój zapisany raport.', period: true} : preset ? {section: 'Moje raporty', name: preset.name, question: preset.help, period: true} : PAGES[key];
+  const title = inside ? `${p.name}: ${inside}` : p.name;
   document.body.classList.remove('open');
   document.body.dataset.section = p.section;
-  $('#title').textContent = p.name;
-  $('#question').textContent = p.question;
-  document.title = `Kafelki – ${p.name}`;
+  $('#title').textContent = title;
+  $('#question').textContent = inside ? 'Towary z tej grupy.' : p.question;
+  document.title = `Kafelki – ${title}`;
   document.querySelectorAll('#nav a').forEach(a => a.dataset.page === (preset ? 'gotowe' : key) ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   for (const [name, links] of Object.entries(sections)) links.previousElementSibling?.setAttribute('aria-expanded', String(name === p.section));
   $('#nav a[aria-current=page]')?.scrollIntoView({block: 'nearest'});
@@ -317,12 +336,13 @@ async function show() {
   if (preset) return openPreset(PRESETS.indexOf(preset));
   if (key === 'gotowe') return openPresets();
   if (key === 'wykluczone') return openExcluded();
+  if (key === 'wykresy') return openTrends(mine);
   $('#view').replaceChildren(waiting());
   try {
     const data = key === 'start' ? await send('/api/overview', 'POST', {})
-      : await send('/api/report', 'POST', {key, from: $('#from').value, to: $('#to').value, compare: $('#compare').value, cover: $('#cover').value});
+      : await send('/api/report', 'POST', {key, from: $('#from').value, to: $('#to').value, compare: $('#compare').value, cover: $('#cover').value, group: inside});
     if (mine !== seq) return;  // w międzyczasie wybrano coś innego
-    render(p.name, data, getComputedStyle(document.body).getPropertyValue('--tone').trim() || '#6f86ff');
+    render(title, data, getComputedStyle(document.body).getPropertyValue('--tone').trim() || '#6f86ff');
   } catch (e) {
     if (mine === seq) $('#view').replaceChildren(el('p', 'error', e.message));
   }

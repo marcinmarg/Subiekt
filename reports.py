@@ -29,6 +29,13 @@ def docs_sql(start, end, types):
                GROUP BY d.dok_Id, d.dok_DataWyst, d.dok_Wystawil, d.dok_PlatnikId""", [*types, start, end]
 
 
+def days_sql(today, types):
+    """Sumy dzienne z tego roku i pięciu poprzednich, do wykresów i porównań."""
+    docs, params = docs_sql(dt.datetime(today.year - 5, 1, 1), today + dt.timedelta(days=1), types)
+    return f"""WITH dok AS ({docs})
+               SELECT CAST(data AS date), SUM(netto), SUM(netto - koszt), COUNT(*) FROM dok GROUP BY CAST(data AS date) ORDER BY 1""", params
+
+
 def products_sql(start, end, types):
     """Sprzedaż według towaru w okresie, z częścią sprzedaną poniżej kosztu."""
     below = f"{_SIGN} = 1 AND p.ob_WartMag > 0 AND p.ob_WartNetto < p.ob_WartMag"
@@ -398,8 +405,25 @@ def by_group(products):
         [kpi("Grup ze sprzedażą", len(data), "", "Grupy towarów z kartoteki Subiekta")],
         cols(("Grupa", None), ("Towarów", ""), ("Sprzedaż", "zł"), ("Zysk", "zł"), ("Marża", "%")),
         [[n, v[2], round(v[0], 2), round(v[1], 2), round(v[1] * 100 / v[0], 1) if v[0] else 0] for n, v in data],
-        "Grupie z wysoką marżą i małą sprzedażą warto dać lepsze miejsce w sklepie.",
+        "Kliknij grupę, żeby zobaczyć jej towary. Grupie z wysoką marżą i małą sprzedażą warto dać lepsze miejsce w sklepie.",
         chart("hbar", [n for n, _ in data[:10]], "zł", ("Zysk", [v[1] for _, v in data[:10]])))
+
+
+def group_goods(products, group):
+    """Towary jednej grupy sprzedane w okresie."""
+    items = sorted((r for r in _products(products) if r["group"] == group), key=lambda r: -r["net"])
+    if not items:
+        return page("W tym okresie nic z tej grupy się nie sprzedało.", [], [], [], "Wybierz dłuższy okres.")
+    net, profit = sum(r["net"] for r in items), sum(r["profit"] for r in items)
+    return page(
+        f"Sprzedaż grupy: {pl(net)}, zysk {pl(profit)}. Składa się na to {plural(len(items), 'towar', 'towary', 'towarów')}.",
+        [kpi("Sprzedaż", net, "zł", "Netto w wybranym okresie"), kpi("Zysk", profit, "zł", "Sprzedaż minus koszt zakupu"),
+         kpi("Marża", profit * 100 / net if net else 0, "%", "Ile zysku z każdych 100 zł")],
+        cols(("Towar", None), ("Ilość", "szt."), ("Sprzedaż", "zł"), ("Zysk", "zł"), ("Marża", "%")),
+        [[r["title"], round(r["qty"], 2), round(r["net"], 2), round(r["profit"], 2),
+          round(r["profit"] * 100 / r["net"], 1) if r["net"] else 0] for r in items],
+        "Kliknij nagłówek „Zysk” albo „Marża”, żeby zobaczyć, na czym w tej grupie zarabiasz.",
+        chart("hbar", [r["title"][:40] for r in items[:10]], "zł", ("Sprzedaż", [r["net"] for r in items[:10]])))
 
 
 def basket(pairs):
@@ -675,16 +699,18 @@ def dead(snapshot, today):
             "Wartość to stan razy ostatnia cena zakupu (bez VAT). To nie jest strata, tylko pieniądze leżące na półce.")
 
 
-def rotation(snapshot, days=90):
+def rotation(snapshot, days=90, group=None):
     groups = {}
     for r in _items(snapshot):
-        g = groups.setdefault(r["grupa"], [0.0, 0.0])
+        if group and r["grupa"] != group:
+            continue
+        g = groups.setdefault(f"{r['symbol']} · {r['nazwa']}" if group else r["grupa"], [0.0, 0.0])
         price = float(r["cena"] or 0)
         g[0] += max(float(r["stan"]), 0) * price
         g[1] += max(float(r["sprzedane"]), 0) * price
     value, sold = sum(g[0] for g in groups.values()), sum(g[1] for g in groups.values())
     cover = lambda v, s: round(v * days / s) if s else None
-    data = sorted(groups.items(), key=lambda x: -x[1][0])
+    data = sorted((x for x in groups.items() if any(x[1]) or not group), key=lambda x: -x[1][0])
     total_days = cover(value, sold)
     return page(
         (f"Przy obecnym tempie zapas wart {pl(value)} wystarczyłby na {total_days} dni sprzedaży." if total_days
@@ -692,9 +718,10 @@ def rotation(snapshot, days=90):
         [kpi("Wartość magazynu", value, "zł", "Stan razy ostatnia cena zakupu"),
          kpi("Dni zapasu", total_days or 0, "dni", "Im mniej, tym szybciej pieniądze wracają"),
          kpi("Obrotów w roku", sold * 365 / days / value if value else 0, "", "Ile razy w roku magazyn się wymienia")],
-        cols(("Grupa", None), ("Wartość zapasu", "zł"), ("Sprzedane w 90 dni (koszt)", "zł"), ("Dni zapasu", "")),
+        cols(("Towar" if group else "Grupa", None), ("Wartość zapasu", "zł"), ("Sprzedane w 90 dni (koszt)", "zł"), ("Dni zapasu", "")),
         [[n, round(v, 2), round(s, 2), cover(v, s)] for n, (v, s) in data],
-        "Grupy z setkami dni zapasu zamawiaj rzadziej i w mniejszych ilościach.",
+        ("Towar z setkami dni zapasu zamawiaj rzadziej i w mniejszych ilościach. Kreska znaczy: brak sprzedaży w 90 dni." if group
+         else "Kliknij grupę, żeby zobaczyć jej towary. Grupy z setkami dni zapasu zamawiaj rzadziej i w mniejszych ilościach."),
         chart("hbar", [n for n, _ in data[:10]], "zł", ("Wartość zapasu", [v for _, (v, _) in data[:10]])))
 
 
@@ -904,6 +931,18 @@ def seasons_sql(today, types):
                GROUP BY g.grt_Nazwa, YEAR(d.dok_DataWyst), MONTH(d.dok_DataWyst)""", [*types, end.replace(year=end.year - 2), end]
 
 
+def group_seasons_sql(today, types, group):
+    """To samo dla towarów jednej grupy (nazwa grupy tak jak w Subiekcie)."""
+    end = today.replace(day=1)
+    return f"""SELECT ISNULL(t.tw_Symbol, '—') + ' · ' + ISNULL(t.tw_Nazwa, '(usługi i pozycje jednorazowe)'),
+                      YEAR(d.dok_DataWyst), MONTH(d.dok_DataWyst), SUM(p.ob_WartNetto * {_SIGN})
+               FROM {_JOIN} LEFT JOIN tw__Towar t ON t.tw_Id = p.ob_TowId LEFT JOIN sl_GrupaTw g ON g.grt_Id = t.tw_IdGrupa
+               WHERE d.dok_Typ IN ({_marks(types)}) AND d.dok_Status <> 0 AND d.dok_DataWyst >= ? AND d.dok_DataWyst < ?
+                 AND ISNULL(g.grt_Nazwa, '(bez grupy)') = ?
+               GROUP BY t.tw_Symbol, t.tw_Nazwa, YEAR(d.dok_DataWyst), MONTH(d.dok_DataWyst)""", [
+        *types, end.replace(year=end.year - 2), end, group]
+
+
 def hours_sql(start, end, types):
     """Paragony z godziną wydruku na drukarce fiskalnej (dokumenty bez godziny wracają jako NULL)."""
     docs, params = docs_sql(start, end, types)
@@ -1046,7 +1085,7 @@ def newcomers(raw, today):
         how="Nowy towar to taki, który pierwszy raz pojawił się na dokumencie zakupu w ostatnich 120 dniach.")
 
 
-def seasons(raw, today):
+def seasons(raw, today, what="Grupa"):
     end = today.year * 12 + today.month - 1
     slots, groups = list(range(end - 12, end)), {}
     now, before = [0.0] * 12, [0.0] * 12
@@ -1067,8 +1106,8 @@ def seasons(raw, today):
         f"Najmocniejszy był {MONTHS[slots[best] % 12]} ({pl(now[best])}), najsłabszy {MONTHS[slots[worst] % 12]} ({pl(now[worst])}).",
         [kpi("Najlepszy miesiąc", now[best], "zł", label(slots[best])), kpi("Najsłabszy miesiąc", now[worst], "zł", label(slots[worst])),
          kpi("Średnio miesięcznie", sum(now) / 12, "zł", "Z 12 pełnych miesięcy", sum(before) / 12 if any(before) else None)],
-        cols(("Grupa", None), ("Najlepszy miesiąc", None), ("Razem", "zł"), *((label(s), "zł") for s in slots)), rows,
-        "Sprawdź najlepszy miesiąc grupy i zamów towar z wyprzedzeniem. Po sezonie wyprzedaj resztki od razu.",
+        cols((what, None), ("Najlepszy miesiąc", None), ("Razem", "zł"), *((label(s), "zł") for s in slots)), rows,
+        ("Kliknij grupę, żeby zobaczyć jej towary. " if what == "Grupa" else "") + "Sprawdź najlepszy miesiąc i zamów towar z wyprzedzeniem. Po sezonie wyprzedaj resztki od razu.",
         chart("line", [label(s) for s in slots], "zł", ("Ostatnie 12 miesięcy", now), ("Rok wcześniej", before)),
         how="Sprzedaż netto z 12 pełnych miesięcy. Bieżącego miesiąca nie ma, bo jeszcze trwa.")
 
@@ -1278,8 +1317,14 @@ _ORDER = ["Asortyment", "Sprzedaż", "Towary", "Klienci", "Finanse"]
 CATALOG = dict(sorted(CATALOG.items(), key=lambda kv: _ORDER.index(kv[1][0])))
 
 
+GROUPED = ("seasons", "by_group", "rotation")  # raporty, w których kliknięcie grupy pokazuje jej towary
+
+
 def build(key, data, today, p):
     """data: wynik zapytania odpowiadającego CATALOG[key][4]."""
+    if p.get("group"):
+        return {"seasons": lambda: seasons(data, today, "Towar"), "by_group": lambda: group_goods(data, p["group"]),
+                "rotation": lambda: rotation(data, group=p["group"])}[key]()
     if key in ("sales_time", "weekdays", "sellers"):
         return globals()[key](data, p)
     if key in ("abc", "margin", "by_group", "basket", "price_changes", "discounts", "returns", "unbilled", "prices", "audit",

@@ -86,9 +86,9 @@ function builderForm(result) {
 async function fillReport(box, spec) {
   box.replaceChildren(waiting());
   try {
-    const data = await send('/api/custom', 'POST', {spec, from: $('#from').value, to: $('#to').value});
+    const data = await send('/api/custom', 'POST', {spec, group: inside, from: $('#from').value, to: $('#to').value});
     box.replaceChildren();
-    renderInto(box, spec.name || 'Raport', data, getComputedStyle(document.body).getPropertyValue('--tone').trim());
+    renderInto(box, (spec.name || 'Raport') + (inside && `: ${inside}`), data, getComputedStyle(document.body).getPropertyValue('--tone').trim());
   } catch (e) { box.replaceChildren(el('p', 'error', e.message)); }
 }
 function runBuilder(box) {

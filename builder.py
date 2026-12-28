@@ -99,7 +99,7 @@ def sql(spec, start, end, types):
         params += [_like(spec["product"])] * 2
     if spec["group"]:
         joins.add(_GROUP)
-        where.append("g.grt_Nazwa = ?")
+        where.append("ISNULL(g.grt_Nazwa, '(bez grupy)') = ?")
         params.append(spec["group"])
     if spec["client"]:
         joins.add(_CLIENT)

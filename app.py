@@ -153,6 +153,15 @@ def named(rows, column):
     return [[*r[:column], group_label(r[column], names), *r[column + 1:]] for r in rows]
 
 
+def raw_group(label):
+    """Nazwa z ekranu -> nazwa w Subiekcie, np. 'Artykuły domowe (3)' -> '3'."""
+    names = group_names()
+    for (name,) in [("(bez grupy)",), *cached("SELECT grt_Nazwa FROM sl_GrupaTw", [])]:
+        if group_label(name, names) == label:
+            return name
+    raise ValueError("Nie ma już takiej grupy towarów. Wróć do listy grup.")
+
+
 @app.post("/api/tile")
 def tile():
     body = request.get_json(silent=True) or {}
@@ -204,6 +213,8 @@ def report_data(need, p, today):
         return cached(*reports.yearly_goods_sql(today, sales)), report_data("snapshot", p, today)
     if need == "newcomers":
         return cached(*reports.newcomers_sql(today - dt.timedelta(days=120), sales, buying))
+    if need == "seasons" and p.get("group"):
+        return cached(*reports.group_seasons_sql(today, sales, raw_group(p["group"])))
     if need == "seasons":
         return named(cached(*reports.seasons_sql(today, sales)), 0)
     if need == "hours":
@@ -245,7 +256,13 @@ def report():
     p["cover"] = number(body.get("cover"), 7, 1, 30)
     if p["cover"] not in orders.HORIZONS:
         raise ValueError("Zamówienie można policzyć na 7, 14 albo 30 dni.")
+    p["group"] = str(body.get("group") or "")[:200]
+    if p["group"]:
+        if key not in reports.GROUPED:
+            raise ValueError("Ten raport nie ma podziału na grupy.")
+        raw_group(p["group"])  # literówka w adresie ma dać komunikat, nie pustą listę
     result = reports.build(key, report_data(reports.CATALOG[key][4], p, today), today, p)
+    result["drill"] = key in reports.GROUPED and not p["group"]
     skipped = sum(1 for x in exclude.load() if x["active"])
     if key == "order_plan" and skipped:
         result["note"] = ("Nie liczymy towaru, który wydajesz wykluczonym firmom. Jeśli zamawiasz także dla nich, "
@@ -256,6 +273,13 @@ def report():
         if key in ("sales_time", "sellers", "suppliers"):
             result["period"] += f", porównanie z {day(p['prev_start'])} – {day(p['prev_end'] - dt.timedelta(days=1))}"
     return jsonify(result)
+
+
+@app.get("/api/days")
+def days():
+    today = today_midnight()
+    rows = cached(*reports.days_sql(today, doc_types("sales")))
+    return jsonify(today=today.strftime("%Y-%m-%d"), days=[[d.strftime("%Y-%m-%d"), round(n, 2), round(z, 2), c] for d, n, z, c in rows])
 
 
 @app.post("/api/overview")
@@ -345,6 +369,10 @@ def builder_options():
 def custom():
     body = request.get_json(silent=True) or {}
     spec = builder.clean(body.get("spec"))
+    drill = spec["rows"] == ["grupa"]
+    if body.get("group") and drill:
+        spec.update(rows=["towar"], group=raw_group(str(body["group"])[:200]))
+        drill = False
     start = query.parse_date(body.get("from"))
     end = query.parse_date(body.get("to")) + dt.timedelta(days=1)
     if start >= end:
@@ -360,7 +388,7 @@ def custom():
         return out
 
     before = rows(*builder.previous(start, end, spec["compare"])) if spec["compare"] else None
-    return jsonify(builder.table(spec, rows(start, end), before))
+    return jsonify({**builder.table(spec, rows(start, end), before), "drill": drill})
 
 
 @app.get("/api/saved")

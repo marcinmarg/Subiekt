@@ -1,5 +1,11 @@
 # Historia zmian
 
+## 1.5.0 – 28.12.2026
+- Wykresy i porównania (Sprzedaż): miesiąc albo rok, dniowo, tygodniowo lub miesięcznie, wobec poprzedniego okresu,
+  poprzedniego roku albo wszystkich lat; sprzedaż, zysk, marża, transakcje, średni koszyk; narastająco.
+  Kliknięcie w wykres roku otwiera dni miesiąca. Pod wykresem tabela do Excela.
+- Kliknięcie grupy towarów pokazuje jej towary: Sezonowość, Grupy towarów, Rotacja i raporty kreatora wg samej grupy.
+
 ## 1.4.0 – 28.12.2026
 - Logowanie: lista aktywnych użytkowników z Subiekta, każdy z osobnym hasłem do programu. Wszyscy widzą te same raporty.
   Hasła nadaje i dostęp zabiera właściciel w Ustawieniach; zmiana hasła od razu wylogowuje.

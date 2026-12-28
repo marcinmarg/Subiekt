@@ -12,8 +12,8 @@
   <a class="brand" href="#start"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Kafelki</a>
   <input type="search" id="find" placeholder="Szukaj raportu (Ctrl+K)" aria-label="Szukaj raportu">
   <nav id="nav" aria-label="Raporty"></nav>
+  {% if who %}<p class="who-in">Zalogowano: {{ who }}</p>{% endif %}
   <div class="side-foot">
-    {% if who %}<p>Zalogowano: {{ who }}</p>{% endif %}
     {% if local %}<a href="/ustawienia" data-icon="gear">Ustawienia</a>{% endif %}
     <button id="theme" data-icon="sun">Jasny</button>
     <button id="logout" data-icon="exit">Wyloguj</button>
@@ -73,6 +73,7 @@
 <script src="{{ url_for('static', filename='builder.js') }}"></script>
 <script src="{{ url_for('static', filename='presets.js') }}"></script>
 <script src="{{ url_for('static', filename='exclude.js') }}"></script>
+<script src="{{ url_for('static', filename='trends.js') }}"></script>
 <script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>
 </html>

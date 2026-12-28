@@ -35,7 +35,7 @@ szerokości kolumn. Filtry dat zapamiętane. Uruchomienie łatwe dla laika. Exe 
 | `exclude.py` | wykluczone firmy: dokleja filtr do każdego zapytania |
 | `builder.py` | kreator własnych raportów (lista dozwolonych pól) |
 | `query.py`, `stock.py`, `settle.py` | kafelki pulpitu: sprzedaż/zakupy, magazyn, rozrachunki |
-| `static/app.js`, `tiles.js`, `builder.js`, `presets.js`, `exclude.js`, `app.css` | interfejs; `presets.js` to gotowe zestawienia, czyli definicje kreatora |
+| `static/app.js`, `tiles.js`, `builder.js`, `presets.js`, `exclude.js`, `trends.js`, `app.css` | interfejs; `presets.js` to gotowe zestawienia, czyli definicje kreatora |
 
 Lokalne, poza repozytorium: `config.ini`, `pulpit.json`, `moje_raporty.json`, `grupy.json` (nazwy grup towarów),
 `wykluczone.json` (firmy, których raporty nie liczą), `uzytkownicy.json` (konta).
@@ -44,6 +44,11 @@ Lokalne, poza repozytorium: `config.ini`, `pulpit.json`, `moje_raporty.json`, `g
 Filtr działa, bo każde zapytanie pisze `dok__Dokument d` i `nz__Finanse f` (dokładnie te aliasy). Test pilnuje tego
 w całym kodzie. Świadomy wyjątek oznacza się `dok__Dokument /*wszystkie*/ d` (ostatnia cena zakupu do wyceny zapasu).
 Gdy coś jest wykluczone, w nagłówku każdej strony widać „Bez N firm”.
+
+## Wchodzenie w grupę i wykresy
+Adres `#raport/nazwa grupy` pokazuje towary grupy. Raport dostaje to po dopisaniu do `GROUPED` i obsłużeniu `p["group"]`
+w `build()`; test sprawdza, że suma towarów = wiersz grupy. Wykresy (`static/trends.js`) dostają z `/api/days` sumy dzienne
+z 6 lat i liczą resztę w przeglądarce; trwający okres porównują z tymi samymi dniami. Liczenie sprawdza Node w `test_app.py`.
 
 ## Szukanie serwera i logowanie
 `account.py` pyta sieć (UDP 1434, SQL Server Browser), a bazy Subiekta poznaje po tabeli `dok__Dokument`.
