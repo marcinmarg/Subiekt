@@ -1,5 +1,10 @@
 # Historia zmian
 
+## 1.6.0 – 28.12.2026
+- Wykresy i porównania: „Dodaj drugie zestawienie” nakłada na wykres drugą linię z własną liczbą, grupą towarów i okresem.
+  Pod kwotą widać zmianę albo udział; przy innych jednostkach drugie zestawienie ma skalę po prawej.
+- Wykresy można oglądać także dla jednej grupy towarów.
+
 ## 1.5.0 – 28.12.2026
 - Wykresy i porównania (Sprzedaż): miesiąc albo rok, dniowo, tygodniowo lub miesięcznie, wobec poprzedniego okresu,
   poprzedniego roku albo wszystkich lat; sprzedaż, zysk, marża, transakcje, średni koszyk; narastająco.

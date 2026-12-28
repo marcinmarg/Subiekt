@@ -36,6 +36,17 @@ def days_sql(today, types):
                SELECT CAST(data AS date), SUM(netto), SUM(netto - koszt), COUNT(*) FROM dok GROUP BY CAST(data AS date) ORDER BY 1""", params
 
 
+def group_days_sql(today, types, group):
+    """To samo dla jednej grupy; transakcje to dokumenty, na których był towar z tej grupy."""
+    return f"""SELECT CAST(d.dok_DataWyst AS date), SUM(p.ob_WartNetto * {_SIGN}),
+                      SUM((p.ob_WartNetto - ISNULL(p.ob_WartMag, 0)) * {_SIGN}), COUNT(DISTINCT d.dok_Id)
+               FROM {_JOIN} LEFT JOIN tw__Towar t ON t.tw_Id = p.ob_TowId LEFT JOIN sl_GrupaTw g ON g.grt_Id = t.tw_IdGrupa
+               WHERE d.dok_Typ IN ({_marks(types)}) AND d.dok_Status <> 0 AND d.dok_DataWyst >= ? AND d.dok_DataWyst < ?
+                 AND ISNULL(g.grt_Nazwa, '(bez grupy)') = ?
+               GROUP BY CAST(d.dok_DataWyst AS date) ORDER BY 1""", [
+        *types, dt.datetime(today.year - 5, 1, 1), today + dt.timedelta(days=1), group]
+
+
 def products_sql(start, end, types):
     """Sprzedaż według towaru w okresie, z częścią sprzedaną poniżej kosztu."""
     below = f"{_SIGN} = 1 AND p.ob_WartMag > 0 AND p.ob_WartNetto < p.ob_WartMag"

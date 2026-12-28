@@ -323,6 +323,9 @@ const at = trendSlot('rok', 'dzien', 2, 1);                                     
 same([line({step: 'dzien'}, 2026, 0).sums[at], line({step: 'dzien'}, 2025, 0).sums[at], line({step: 'dzien'}, 2026, 0).sums[at - 1]], [[20, 8, 2], [10, 4, 1], null]);
 same(line({view: 'miesiac'}, 2026, 1).sums.filter(x => x).length, 28);
 same(trendOthers({view: 'miesiac', compare: 'poprzedni'}, 2026, 0, 2024), [[2025, 11]]);
+const x = (measure, group = '') => ({measure, group});
+same([trendRelation(x('netto'), x('netto')), trendRelation(x('marza'), x('marza')), trendRelation(x('netto'), x('zysk')), trendRelation(x('netto'), x('netto', 'g')), trendRelation(x('netto'), x('dokumenty'))], ['change', 'points', 'share', 'share', '']);
+same([trendRelate('change', 90, 100), trendRelate('share', 200, 50), trendRelate('points', 34, 30), trendRelate('share', 0, 5), trendRelate('change', 1, null)], [-10, 25, 4, null, null]);
 same(trendOthers({view: 'rok', compare: 'lata'}, 2026, 0, 2024), [[2025, 0], [2024, 0]]);
 """
     path = os.path.join(TMP, "wykresy.js")
@@ -397,6 +400,10 @@ def check_reports_db(client):
     month = sum(r[1] for r in got["days"] if r[0][:7] == got["today"][:7])
     hero = client.post("/api/overview", json={}).json["kpis"][0]["value"]
     assert abs(month - hero) < 0.05, (month, hero)
+    row = client.post("/api/report", json={"key": "by_group", "from": "2026-11-01", "to": "2026-11-30"}).json["rows"][0]
+    part = [r for r in client.get("/api/days", query_string={"group": row[0]}).json["days"] if r[0][:7] == "2026-11"]
+    assert abs(sum(r[1] for r in part) - row[2]) < 0.2 and abs(sum(r[2] for r in part) - row[3]) < 0.2, row
+    assert client.get("/api/days?group=nie-ma").status_code == 400
     print("wykresy: dni", len(got["days"]), "miesiąc zgodny z przeglądem")
     # towary grupy muszą dać tę samą sumę co wiersz grupy
     ask = {"from": "2026-12-01", "to": "2026-12-28"}

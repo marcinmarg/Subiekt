@@ -153,10 +153,14 @@ def named(rows, column):
     return [[*r[:column], group_label(r[column], names), *r[column + 1:]] for r in rows]
 
 
+def raw_groups():
+    return ["(bez grupy)", *(r[0] for r in cached("SELECT grt_Nazwa FROM sl_GrupaTw ORDER BY grt_Nazwa", []))]
+
+
 def raw_group(label):
     """Nazwa z ekranu -> nazwa w Subiekcie, np. 'Artykuły domowe (3)' -> '3'."""
     names = group_names()
-    for (name,) in [("(bez grupy)",), *cached("SELECT grt_Nazwa FROM sl_GrupaTw", [])]:
+    for name in raw_groups():
         if group_label(name, names) == label:
             return name
     raise ValueError("Nie ma już takiej grupy towarów. Wróć do listy grup.")
@@ -278,8 +282,10 @@ def report():
 @app.get("/api/days")
 def days():
     today = today_midnight()
-    rows = cached(*reports.days_sql(today, doc_types("sales")))
-    return jsonify(today=today.strftime("%Y-%m-%d"), days=[[d.strftime("%Y-%m-%d"), round(n, 2), round(z, 2), c] for d, n, z, c in rows])
+    group, names = request.args.get("group", ""), group_names()
+    rows = cached(*(reports.group_days_sql(today, doc_types("sales"), raw_group(group)) if group
+                    else reports.days_sql(today, doc_types("sales"))))
+    return jsonify(today=today.strftime("%Y-%m-%d"), groups=sorted(group_label(g, names) for g in raw_groups()), days=[[d.strftime("%Y-%m-%d"), round(n, 2), round(z, 2), c] for d, n, z, c in rows])
 
 
 @app.post("/api/overview")
