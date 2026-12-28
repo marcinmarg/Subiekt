@@ -130,7 +130,7 @@ def index():
         "views": query.VIEWS,
     }
     catalog = {k: dict(zip(("section", "name", "question", "icon", "data", "period"), v)) for k, v in reports.CATALOG.items()}
-    return render_template("index.html", meta=meta, catalog=catalog, local=account.is_local())
+    return render_template("index.html", meta=meta, catalog=catalog, local=account.is_local() and not account.who(), who=account.who())
 
 
 def group_names():

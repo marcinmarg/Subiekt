@@ -5,14 +5,21 @@
 <h1>Kafelki</h1>
 <p><small>Raporty z Twojego Subiekta</small></p>
 <form id="f">
+  {% if users %}<label>Kto się loguje <select name="user">
+    {% for id, name in users %}<option value="{{ id }}">{{ name }}</option>{% endfor %}
+    <option value="">Właściciel (hasło główne)</option>
+  </select></label>{% endif %}
   <label>Hasło <input type="password" name="password" autocomplete="current-password" required autofocus></label>
   <button class="main">Zaloguj</button>
 </form>
 <p id="msg" role="alert"></p>
 {% endblock %}
 {% block script %}
+const who = document.querySelector('#f').user, last = localStorage.getItem('kto');
+if (who && [...who.options].some(o => o.value === last)) who.value = last;
 document.querySelector('#f').onsubmit = e => {
   e.preventDefault();
-  post('/login', {password: e.target.password.value}).then(() => location.href = '/').catch(x => msg(x.message, true));
+  if (who) localStorage.setItem('kto', who.value);
+  post('/login', {user: who ? who.value : '', password: e.target.password.value}).then(() => location.href = '/').catch(x => msg(x.message, true));
 };
 {% endblock %}

@@ -1,5 +1,11 @@
 # Historia zmian
 
+## 1.4.0 – 28.12.2026
+- Logowanie: lista aktywnych użytkowników z Subiekta, każdy z osobnym hasłem do programu. Wszyscy widzą te same raporty.
+  Hasła nadaje i dostęp zabiera właściciel w Ustawieniach; zmiana hasła od razu wylogowuje.
+- Ustawienia otwiera tylko hasło główne, na komputerze z programem.
+- Ustawienia: nazwy dokumentów do zaznaczenia zamiast numerów typów.
+
 ## 1.3.0 – 28.12.2026
 - Ustawienia: „Znajdź serwer w sieci” i „Pokaż bazy Subiekta”. Przy pierwszym uruchomieniu szukanie rusza samo.
 - Zapisane hasło SQL nie jest wysyłane do innego serwera niż zapisany.

@@ -13,6 +13,7 @@
   <input type="search" id="find" placeholder="Szukaj raportu (Ctrl+K)" aria-label="Szukaj raportu">
   <nav id="nav" aria-label="Raporty"></nav>
   <div class="side-foot">
+    {% if who %}<p>Zalogowano: {{ who }}</p>{% endif %}
     {% if local %}<a href="/ustawienia" data-icon="gear">Ustawienia</a>{% endif %}
     <button id="theme" data-icon="sun">Jasny</button>
     <button id="logout" data-icon="exit">Wyloguj</button>

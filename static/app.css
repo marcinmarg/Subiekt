@@ -67,6 +67,7 @@ button.main:hover{background:var(--main-hover)}
 #nav a[aria-current=page]{background:var(--tint);color:var(--ink);font-weight:650}
 .side-foot{display:flex;padding-top:8px;font-size:14px}
 .side-foot a,.side-foot button{width:auto;flex:1;gap:6px;padding:8px 5px;font-size:13px}
+.side-foot{flex-wrap:wrap}.side-foot p{flex:1 0 100%;margin:0 0 4px;padding:0 5px;font-size:13px;color:var(--muted)}
 .side-foot svg{width:17px;height:17px}
 
 /* treść */

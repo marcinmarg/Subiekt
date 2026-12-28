@@ -16,21 +16,32 @@
   <div id="databases" class="picks" role="group" aria-label="Znalezione bazy"></div>
   <button type="button" id="bases">Pokaż bazy Subiekta</button>
   <button type="button" id="test">Sprawdź połączenie</button>
-  <h2>Typy dokumentów</h2>
-  <label>Sprzedaż <input name="sales" value="{{ sales }}" required></label>
-  <label>Zakupy <input name="purchases" value="{{ purchases }}" required></label>
+  <h2>Co liczymy w raportach</h2>
+  <fieldset><legend>Jako sprzedaż</legend>
+    {% for t, name, on in sales %}<label><input type="checkbox" name="sales" value="{{ t }}" {{ 'checked' if on }}> {{ name }}</label>{% endfor %}
+  </fieldset>
+  <fieldset><legend>Jako zakupy</legend>
+    {% for t, name, on in purchases %}<label><input type="checkbox" name="purchases" value="{{ t }}" {{ 'checked' if on }}> {{ name }}</label>{% endfor %}
+  </fieldset>
   <h2>Dostęp</h2>
-  <label>{{ 'Hasło do programu' if first else 'Nowe hasło do programu' }} <small>(min. 8 znaków)</small>
+  <label>{{ 'Hasło główne' if first else 'Nowe hasło główne' }} <small>(min. 8 znaków)</small>
     <input type="password" name="app_password" minlength="8" autocomplete="new-password" {{ 'required' if first }} placeholder="{{ '' if first else 'bez zmian' }}"></label>
   <label><input type="checkbox" name="lan" {{ 'checked' if lan }}> dostęp z telefonu i innych komputerów w sieci firmowej</label>
   <small>Po włączeniu uruchom program ponownie. Adres: {{ addresses|join(', ') or 'sprawdź adres IP komputera' }}. Połączenie nie jest szyfrowane, więc używaj tylko w zaufanej sieci.</small>
   <p><button class="main">Zapisz</button> {% if not first %}<a href="/">Wróć do pulpitu</a>{% endif %}</p>
 </form>
 <p id="msg" role="status"></p>
+{% if not first %}
+<h2>Kto może się logować</h2>
+<p><small>Lista pochodzi z Subiekta, ale hasło nadajesz osobne, tylko do tego programu. Wszyscy widzą te same raporty. Ustawienia otwiera tylko hasło główne.</small></p>
+<div id="users"></div>
+<p id="usersMsg" role="status"></p>
+{% endif %}
 {% endblock %}
 {% block script %}
 const form = document.querySelector('#f');
-const values = () => ({...Object.fromEntries(new FormData(form)), trusted_connection: form.trusted_connection.checked, lan: form.lan.checked});
+const picked = name => new FormData(form).getAll(name).join(',');
+const values = () => ({...Object.fromEntries(new FormData(form)), sales: picked('sales'), purchases: picked('purchases'), trusted_connection: form.trusted_connection.checked, lan: form.lan.checked});
 const fail = x => msg(x.message, true);
 document.querySelector('#test').onclick = () => { msg('Łączę…'); post('/api/settings/test', values()).then(d => msg(d.message, d.admin)).catch(fail); };
 const picks = (box, items, label, use) => document.querySelector(box).replaceChildren(...items.map(x => {
@@ -62,6 +73,32 @@ const findServers = () => {
 };
 document.querySelector('#find').onclick = findServers;
 if (!form.server.value) findServers();
+
+const userMsg = (text, error) => { const m = document.querySelector('#usersMsg'); m.textContent = text; m.className = error ? 'error' : ''; };
+async function showUsers() {
+  const r = await fetch('/api/settings/users'), d = await r.json();
+  if (!r.ok) throw new Error(d.error);
+  if (d.error) userMsg(d.error, true);
+  document.querySelector('#users').replaceChildren(...d.users.map(u => {
+    const row = document.createElement('form'), name = document.createElement('b'), state = document.createElement('small');
+    const pass = document.createElement('input'), save = document.createElement('button'), remove = document.createElement('button');
+    const change = (body, done) => post('/api/settings/users', {id: u.id, ...body}).then(showUsers).then(() => userMsg(done)).catch(x => userMsg(x.message, true));
+    row.className = 'user';
+    name.textContent = u.name;
+    state.textContent = u.gone ? 'nie ma go już w Subiekcie' : u.access ? 'ma dostęp' : 'bez dostępu';
+    pass.type = 'password'; pass.minLength = 8; pass.required = true; pass.autocomplete = 'new-password';
+    pass.placeholder = u.access ? 'nowe hasło' : 'hasło (min. 8 znaków)'; pass.setAttribute('aria-label', 'Hasło: ' + u.name);
+    save.textContent = u.access ? 'Zmień hasło' : 'Daj dostęp';
+    row.onsubmit = e => { e.preventDefault(); change({password: pass.value}, 'Zapisano hasło: ' + u.name); };
+    remove.type = 'button'; remove.textContent = 'Zabierz dostęp';
+    remove.onclick = () => change({remove: true}, 'Bez dostępu: ' + u.name);
+    row.append(name, state);
+    if (!u.gone) row.append(pass, save);
+    if (u.access) row.append(remove);
+    return row;
+  }));
+}
+if (document.querySelector('#users')) showUsers().catch(x => userMsg(x.message, true));
 form.onsubmit = e => {
   e.preventDefault();
   post('/api/settings', values()).then(() => {

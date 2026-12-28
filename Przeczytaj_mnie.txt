@@ -19,7 +19,11 @@ Gdy Windows zapyta o zaporę, zezwól tylko dla sieci prywatnej.
 Telefon musi być w tej samej sieci Wi-Fi. Połączenie nie jest szyfrowane:
 nie wystawiaj programu do internetu.
 
-ZAPOMNIANE HASŁO
+KONTA PRACOWNIKÓW
+Ustawienia > "Kto może się logować": lista jest z Subiekta, hasło nadajesz osobne.
+Ustawienia otwiera tylko hasło główne, na komputerze z programem.
+
+ZAPOMNIANE HASŁO GŁÓWNE
 W pliku config.ini usuń linię zaczynającą się od password_hash, uruchom program
 i ustaw hasło od nowa.
 

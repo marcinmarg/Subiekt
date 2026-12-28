@@ -38,7 +38,7 @@ szerokości kolumn. Filtry dat zapamiętane. Uruchomienie łatwe dla laika. Exe 
 | `static/app.js`, `tiles.js`, `builder.js`, `presets.js`, `exclude.js`, `app.css` | interfejs; `presets.js` to gotowe zestawienia, czyli definicje kreatora |
 
 Lokalne, poza repozytorium: `config.ini`, `pulpit.json`, `moje_raporty.json`, `grupy.json` (nazwy grup towarów),
-`wykluczone.json` (firmy, których raporty nie liczą).
+`wykluczone.json` (firmy, których raporty nie liczą), `uzytkownicy.json` (konta).
 
 ## Wykluczone firmy
 Filtr działa, bo każde zapytanie pisze `dok__Dokument d` i `nz__Finanse f` (dokładnie te aliasy). Test pilnuje tego
@@ -48,8 +48,10 @@ Gdy coś jest wykluczone, w nagłówku każdej strony widać „Bez N firm”.
 ## Szukanie serwera i logowanie
 `account.py` pyta sieć (UDP 1434, SQL Server Browser), a bazy Subiekta poznaje po tabeli `dok__Dokument`.
 Logowanie loginem i hasłem z Subiekta: nie robimy. Hasła w `pd_Uzytkownik` mają nieudokumentowany zapis i nie wolno
-ich rozszyfrowywać; oficjalna droga to Sfera (płatna licencja). Możliwe zamiast tego: lista użytkowników z Subiekta
-i osobne hasła w naszym programie (propozycja, bez decyzji właściciela).
+ich rozszyfrowywać; oficjalna droga to Sfera (płatna licencja). Zamiast tego: lista z Subiekta (`uz_Status = 1`)
+i osobne hasła w `uzytkownicy.json` obok `config.ini`. Decyzja właściciela: wszyscy widzą te same raporty.
+Konto bez `user` w sesji to właściciel (hasło główne); tylko ono przechodzi przez `owner_only()`.
+Pulpit, własne raporty i wykluczone firmy są wspólne dla wszystkich.
 
 ## Dane Subiekta GT – co trzeba wiedzieć
 - Pozycje do dokumentu: `COALESCE(ob_DokHanId, ob_DokMagId)`. Wariant z `OR` zawiesza zapytanie.
@@ -58,6 +60,8 @@ i osobne hasła w naszym programie (propozycja, bez decyzji właściciela).
 - Rozrachunki: `nz__Finanse` typ 39/40, `nzf_Wartosc` = pozostało. Zgadza się z widokami Subiekta, ale bywa
   pełne starych, nierozliczonych pozycji, więc świeże (do roku) pokazujemy osobno.
 - Typy dokumentów: 1 FZ, 2 FS, 5 KFZ, 6 KFS, 10 PZ, 11 WZ, 14 ZW, 21 PA.
+- Zwroty ZW mają w pozycjach dodatni znak: dodane do typów sprzedaży podniosłyby ją. Dlatego nie ma ich w Ustawieniach,
+  a sprzedaż nie jest o nie pomniejszona (pokazuje je raport „Zwroty i korekty”).
 - Grupy towarów bywają samymi numerami, stąd `grupy.json`.
 - Sprzedaż z nabywcą to zwykle mała część paragonów; raporty klientów mówią to wprost.
 - Baza tylko do odczytu (wyłącznie SELECT). Na serwerze nic nie zmieniać bez zgody.

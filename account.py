@@ -1,4 +1,6 @@
 """Logowanie i ustawienia. Ustawienia zmienia się tylko na komputerze, na którym działa program."""
+import json
+import os
 import re
 import secrets
 import select
@@ -21,6 +23,48 @@ def is_local():
     return request.remote_addr in ("127.0.0.1", "::1") and request.host.split(":")[0] in ("127.0.0.1", "localhost")
 
 
+def owner_only():
+    """Ustawienia i konta: tylko na tym komputerze i tylko po haśle głównym (albo przy pierwszym uruchomieniu)."""
+    if not is_local() or session.get("user"):
+        abort(403)
+
+
+def _users_path():
+    return os.path.join(os.path.dirname(os.path.abspath(db.config_path())), "uzytkownicy.json")
+
+
+def load_users():
+    """{id z Subiekta: {name, hash, key}}; key unieważnia sesje po zmianie hasła albo zabraniu dostępu."""
+    if not os.path.exists(_users_path()):
+        return {}
+    with open(_users_path(), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def save_users(users):
+    path = _users_path()
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(users, f, ensure_ascii=False, indent=1)
+    os.replace(path + ".tmp", path)
+
+
+def subiekt_users():
+    """Aktywni użytkownicy Subiekta {id: nazwa}. Ich haseł nie czytamy."""
+    rows = db.run("SELECT uz_Id, uz_Imie, uz_Nazwisko, uz_Identyfikator FROM pd_Uzytkownik WHERE uz_Status = 1", [])
+    return {str(i): f"{first or ''} {last or ''}".strip() + f" ({(code or '').strip()})" for i, first, last, code in rows}
+
+
+def signed_in():
+    if not session.get("ok"):
+        return False
+    user = session.get("user")
+    return not user or load_users().get(user, {}).get("key") == session.get("key")
+
+
+def who():
+    return load_users().get(session.get("user"), {}).get("name", "")
+
+
 def password_hash():
     return db.load()["app"].get("password_hash", "")
 
@@ -36,7 +80,7 @@ def guard():
                                 "account.find_servers", "account.find_databases"):
             return None
         return redirect("/ustawienia")
-    if request.endpoint == "account.login" or session.get("ok"):
+    if request.endpoint == "account.login" or signed_in():
         return None
     if request.path.startswith("/api/"):
         return jsonify(error="Zaloguj się ponownie."), 401
@@ -54,16 +98,21 @@ def _body():
 @bp.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "GET":
-        return render_template("login.html")
+        return render_template("login.html", users=sorted(((i, u["name"]) for i, u in load_users().items()), key=lambda x: x[1]))
     count, last = _failures.get(request.remote_addr, (0, 0))
     if count >= LOCK_AFTER and time.monotonic() - last < LOCK_SECONDS:
         return jsonify(error="Za dużo prób. Poczekaj minutę."), 429
-    if not check_password_hash(password_hash(), str(_body().get("password", ""))):
+    data = _body()
+    user = str(data.get("user") or "")
+    record = load_users().get(user) if user else {"hash": password_hash()}
+    if not record or not check_password_hash(record["hash"], str(data.get("password", ""))):
         _failures[request.remote_addr] = (count + 1, time.monotonic())
         return jsonify(error="Złe hasło."), 401
     _failures.pop(request.remote_addr, None)
     session.clear()
     session["ok"] = True
+    if user:
+        session["user"], session["key"] = user, record["key"]
     session.permanent = True
     return jsonify(ok=True)
 
@@ -138,10 +187,23 @@ def search_servers(seconds=3):
     return sorted(found.values(), key=lambda x: ("INSERT" not in x["instance"].upper(), x["name"]))
 
 
+# bez zwrotów ZW (14): w bazie mają dodatni znak, więc podniosłyby sprzedaż zamiast ją obniżyć
+DOC_TYPES = {"sales": {21: "Paragony (PA)", 2: "Faktury sprzedaży (FS)", 11: "Wydania z magazynu (WZ)",
+                       6: "Korekty faktur sprzedaży (KFS)"},
+             "purchases": {1: "Faktury zakupu (FZ)", 10: "Przyjęcia do magazynu (PZ)", 5: "Korekty faktur zakupu (KFZ)"}}
+
+
+def _type_choices(section, saved):
+    """[(numer, nazwa, czy zaznaczony)]; numer wpisany kiedyś ręcznie zostaje na liście, żeby nie zniknął po zapisie."""
+    chosen = [int(t) for t in saved.split(",") if t.strip().isdigit()]
+    names = {**DOC_TYPES[section], **{t: f"Inny dokument (typ {t})" for t in chosen if t not in DOC_TYPES[section]}}
+    return [(t, name, t in chosen) for t, name in names.items()]
+
+
 def _types(text, label):
     parts = [p.strip() for p in str(text or "").split(",") if p.strip()]
     if not parts or not all(p.isdigit() for p in parts):
-        raise ValueError(f"Typy dokumentów ({label}): liczby po przecinku.")
+        raise ValueError(f"Zaznacz co najmniej jeden rodzaj dokumentów ({label}).")
     return ",".join(parts)
 
 
@@ -156,21 +218,53 @@ def _addresses(port):
 
 @bp.get("/ustawienia")
 def settings():
-    if not is_local():
-        abort(403)
+    owner_only()
     cp = db.load()
     values = {k: cp["database"].get(k, "") for k in ("server", "database", "user", "driver", "trusted_connection")}
     return render_template("settings.html", v=values, drivers=db.drivers(), first=not password_hash(),
                            has_db_password=bool(cp["database"].get("password")),
-                           sales=cp["sales"]["doc_types"], purchases=cp["purchases"]["doc_types"],
+                           sales=_type_choices("sales", cp["sales"]["doc_types"]),
+                           purchases=_type_choices("purchases", cp["purchases"]["doc_types"]),
                            lan=cp["app"].get("lan") == "yes",
                            addresses=_addresses(cp["app"].get("port", "8090")))
 
 
+@bp.get("/api/settings/users")
+def list_users():
+    owner_only()
+    mine, error = load_users(), ""
+    try:
+        theirs = subiekt_users()
+    except (pyodbc.Error, ValueError) as e:
+        theirs, error = {}, f"Nie udało się pobrać listy z Subiekta: {e}"
+    users = [{"id": i, "name": theirs.get(i) or mine[i]["name"], "access": i in mine,
+              "gone": not error and i not in theirs} for i in {**theirs, **mine}]
+    return jsonify(users=sorted(users, key=lambda u: u["name"]), error=error)
+
+
+@bp.post("/api/settings/users")
+def save_user():
+    """{id, password} daje dostęp albo zmienia hasło; {id, remove: true} zabiera dostęp."""
+    owner_only()
+    data, users = _body(), load_users()
+    user = str(data.get("id") or "")
+    if data.get("remove"):
+        users.pop(user, None)
+    else:
+        password = str(data.get("password") or "")
+        if len(password) < 8:
+            raise ValueError("Hasło musi mieć co najmniej 8 znaków.")
+        name = subiekt_users().get(user)
+        if not name:
+            raise ValueError("Nie ma takiego aktywnego użytkownika w Subiekcie.")
+        users[user] = {"name": name, "hash": generate_password_hash(password), "key": secrets.token_hex(16)}
+    save_users(users)
+    return jsonify(ok=True)
+
+
 @bp.post("/api/settings/servers")
 def find_servers():
-    if not is_local():
-        abort(403)
+    owner_only()
     _body()
     return jsonify(search_servers())
 
@@ -178,8 +272,7 @@ def find_servers():
 @bp.post("/api/settings/databases")
 def find_databases():
     """Bazy Subiekta na wskazanym serwerze, do których to konto ma dostęp."""
-    if not is_local():
-        abort(403)
+    owner_only()
     section = _connection_from({**_body(), "database": "master"}, db.load()["database"])
     try:
         conn = db.connect(section)
@@ -196,8 +289,7 @@ def find_databases():
 
 @bp.post("/api/settings/test")
 def test_connection():
-    if not is_local():
-        abort(403)
+    owner_only()
     section = _connection_from(_body(), db.load()["database"])
     try:
         conn = db.connect(section)
@@ -218,8 +310,7 @@ def test_connection():
 
 @bp.post("/api/settings")
 def save_settings():
-    if not is_local():
-        abort(403)
+    owner_only()
     data = _body()
     cp = db.load()
     first = not cp["app"].get("password_hash")

@@ -106,6 +106,32 @@ def check_access():
     junk = "ServerName;<b>x</b>;InstanceName;A;;ServerName;K};UID=x;InstanceName;B;;śmieci"
     found = account.parse_servers(b"\x05\x00\x00" + (answer + junk).encode("cp1250"), "10.0.0.5")
     assert [x["server"] for x in found] == ["10.0.0.5\\INSERTGT", "10.0.0.5"], found
+    # konta z Subiekta z osobnym hasłem
+    account.subiekt_users = lambda: {"7": "Jan Testowy (JT)", "8": "Ewa Testowa (ET)"}
+    users = lambda **body: owner.post("/api/settings/users", json=body).status_code
+    assert users(id="7", password="krotkie") == 400 and users(id="99", password="haslo-dla-obcego") == 400
+    assert users(id="7", password="haslo-testowe-jana") == 200
+    assert "haslo-testowe-jana" not in open(account._users_path(), encoding="utf-8").read()
+    listed = owner.get("/api/settings/users").json["users"]
+    assert [(u["id"], u["access"]) for u in listed] == [("8", False), ("7", True)] and "hash" not in listed[1]
+    jan = web.app.test_client()
+    page = jan.get("/login").get_data(as_text=True)
+    assert "Jan Testowy" in page and "Ewa Testowa" not in page
+    for user, password in (("7", "testowe-haslo-1"), ("8", "haslo-testowe-jana"), ("", "haslo-testowe-jana")):
+        assert jan.post("/login", json={"user": user, "password": password}).status_code == 401
+    assert jan.post("/login", json={"user": "7", "password": "haslo-testowe-jana"}).status_code == 200
+    assert "Zalogowano: Jan Testowy" in jan.get("/").get_data(as_text=True)
+    # nawet na tym samym komputerze nie zmienia ustawień ani haseł
+    assert jan.get("/ustawienia").status_code == 403 and jan.post("/api/settings", json=FORM).status_code == 403
+    assert jan.post("/api/settings/users", json={"id": "8", "password": "haslo-testowe-ewy"}).status_code == 403
+    assert users(id="7", password="nowe-haslo-jana") == 200 and jan.get("/").status_code == 302  # zmiana hasła wylogowuje
+    assert jan.post("/login", json={"user": "7", "password": "nowe-haslo-jana"}).status_code == 200
+    assert users(id="7", remove=True) == 200 and jan.get("/").status_code == 302 and account.load_users() == {}
+    # nazwy dokumentów zamiast numerów; nieznany numer nie ginie
+    page = owner.get("/ustawienia").get_data(as_text=True)
+    assert "Paragony (PA)" in page and "Faktury zakupu (FZ)" in page
+    assert account._type_choices("purchases", "1,77")[-1] == (77, "Inny dokument (typ 77)", True)
+    assert owner.post("/api/settings", json={**FORM, "sales": ""}).status_code == 400
     # nowe hasło wylogowuje pozostałych
     assert owner.post("/api/settings", json={**FORM, "app_password": "inne-haslo-22"}).status_code == 200
     assert phone.get("/", **PHONE).status_code == 302
