@@ -6,6 +6,9 @@ Dodatkowe raporty do Subiekta GT w przeglądarce, **produkt na sprzedaż** (doda
 Po każdej zmianie dopisz ją do `CHANGELOG.md`, a gdy zmienia się stan, decyzje albo plany, popraw ten plik.
 Do repozytorium nie trafiają: hasła, adresy serwerów, nazwy kontrahentów ani liczby z bazy klienta.
 
+Repozytorium: https://github.com/marcinmarg/Subiekt, gałąź `main`, wersje jako tagi `vX.Y.Z`.
+Jest **publiczne** (decyzja właściciela z 28.12.2026), więc wszystko, co tu zapisane, widzi każdy.
+
 ## Jak rozmawiać z właścicielem
 Po polsku, krótko, bez żargonu. Liczba bez wyjaśnienia jest dla niego bezwartościowa: przy każdej ma być
 okres, skąd się wzięła i co z nią zrobić. Żadnych prognoz, tylko fakty. Każda tabela: sortowanie i zmiana
@@ -55,7 +58,8 @@ Oceny w tabelach (Inwestuj, Stoi…) koloruje lista `BADGES` w `tiles.js`: nową
 
 ## Progi przyjęte przez nas (można zmieniać)
 Co zamówić: min. 3 szt. sprzedane w 90 dni, bez kaucji. Asortyment: „dobrze schodzi” ≥10 szt./90 dni,
-Stan minimalny: 14 dni sprzedaży. Nowy towar: pierwszy zakup w 120 dniach. Wysoka marża ≥45%, porównanie z tymi samymi dniami rok wcześniej. Ceny do poprawy: marża <10%.
+wysoka marża ≥45%, porównanie z tymi samymi dniami rok wcześniej. Ceny do poprawy: marża <10%.
+Stan minimalny: 14 dni sprzedaży. Nowy towar: pierwszy zakup w ostatnich 120 dniach.
 
 ## Konkurencja (stan z 28.12.2026, ze stron producentów)
 Artoit: ok. 60 gotowych raportów, ok. 690 zł netto/rok, program Windows. vizQa: dashboardy w abonamencie
